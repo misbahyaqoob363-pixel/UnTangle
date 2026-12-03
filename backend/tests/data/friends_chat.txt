@@ -1,0 +1,150 @@
+[12/01/24, 11:00:00 AM] Zayn: Bro! How did your design presentation go today?
+[12/01/24, 11:05:00 AM] Bilal: Zayn! It went really well, the client approved the primary mockup!
+[12/01/24, 11:06:00 AM] Zayn: Mashallah so happy for you man! All those late nights paid off.
+[12/01/24, 11:10:00 AM] Bilal: Thanks so much for reviewing my slides yesterday, your feedback on typography made a big difference.
+[12/01/24, 11:12:00 AM] Zayn: Anytime bro, that is what friends are for. Chai celebration tonight on you though haha.
+[12/01/24, 11:15:00 AM] Bilal: Done deal! 8 PM at our usual spot.
+[12/01/24, 08:20:00 PM] Zayn: Hey Bilal, I am at the cafe. Are you on your way?
+[12/01/24, 08:25:00 PM] Bilal: Hey bro, really sorry! Got stuck in traffic near the flyover, will be there in 15 mins.
+[12/01/24, 08:26:00 PM] Zayn: No worries drive safe!
+[12/01/24, 10:30:00 PM] Zayn: Great catching up tonight as always.
+[12/01/24, 10:35:00 PM] Bilal: Same here brother, take care.
+[12/05/24, 02:00:00 PM] Zayn: Hey Bilal, do you have your spare HDMI cable handy? Need it for a quick screen share.
+[12/05/24, 02:05:00 PM] Bilal: Hey, I lent it to my cousin yesterday and forgot to get it back, sorry about that.
+[12/05/24, 02:08:00 PM] Zayn: Ah got it, no problem I will ask Hamza next door.
+[12/05/24, 04:00:00 PM] Bilal: Did you manage to get one? Hope your presentation went smoothly.
+[12/05/24, 04:05:00 PM] Zayn: Yeah Hamza had one! All sorted thank you for checking in.
+[12/06/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/06/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/06/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/06/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/06/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/06/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/06/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/06/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/07/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/07/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/07/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/07/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/07/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/07/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/07/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/07/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/08/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/08/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/08/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/08/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/08/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/08/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/08/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/08/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/09/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/09/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/09/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/09/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/09/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/09/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/09/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/09/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/10/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/10/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/10/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/10/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/10/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/10/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/10/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/10/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/11/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/11/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/11/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/11/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/11/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/11/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/11/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/11/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/12/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/12/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/12/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/12/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/12/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/12/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/12/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/12/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/13/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/13/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/13/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/13/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/13/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/13/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/13/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/13/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/14/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/14/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/14/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/14/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/14/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/14/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/14/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/14/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/15/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/15/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/15/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/15/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/15/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/15/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/15/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/15/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/16/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/16/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/16/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/16/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/16/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/16/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/16/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/16/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/17/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/17/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/17/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/17/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/17/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/17/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/17/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/17/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/18/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/18/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/18/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/18/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/18/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/18/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/18/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/18/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/19/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/19/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/19/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/19/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/19/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/19/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/19/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/19/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/20/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/20/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/20/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/20/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/20/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/20/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/20/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/20/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/21/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/21/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/21/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/21/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/21/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/21/24, 01:10:00 PM] Bilal: Sounds good man!
+[12/21/24, 07:00:00 PM] Zayn: Heading to the gym, see you tomorrow.
+[12/21/24, 07:05:00 PM] Bilal: Have a good workout bro.
+[12/22/24, 10:00:00 AM] Zayn: Good morning Bilal! How is your week going?
+[12/22/24, 10:15:00 AM] Bilal: Morning Zayn! Busy with sprints, how about you?
+[12/22/24, 10:20:00 AM] Zayn: Pretty good, working on the frontend build.
+[12/22/24, 01:00:00 PM] Bilal: Having lunch, let me know if you want to grab something.
+[12/22/24, 01:05:00 PM] Zayn: Just ate at my desk, but let us catch up over weekend football!
+[12/22/24, 01:10:00 PM] Bilal: Sounds good man!

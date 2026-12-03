@@ -1,0 +1,41 @@
+# Android / Gradle / IntelliJ
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.cxx/
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+captures/
+.navigation/
+*.jks
+*.keystore
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+backend/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment & Secrets (NEVER commit .env)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# OS / Misc
+.DS_Store
+Thumbs.db
