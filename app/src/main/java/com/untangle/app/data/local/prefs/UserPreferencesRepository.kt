@@ -21,7 +21,7 @@ class UserPreferencesRepository @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     companion object {
-        const val DEFAULT_API_URL = "https://tangle-misbah-yaqoob.vercel.app/"
+        const val DEFAULT_API_URL = "https://un-tangle-silk.vercel.app/"
         private val KEY_DARK_MODE = booleanPreferencesKey("is_dark_mode")
         private val KEY_API_URL = stringPreferencesKey("api_base_url")
         private val KEY_AUTHENTICATED = booleanPreferencesKey("is_authenticated")
