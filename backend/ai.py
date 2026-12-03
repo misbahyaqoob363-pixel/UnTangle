@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from google import genai
@@ -111,6 +113,42 @@ def fmt_indexed(msgs: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+_SIGNAL_RE = re.compile(
+    r"\b(sorry|maaf|mazrat|hurt|care|safety|health|sleep|exam|eat|love|miss|proud|thanks|shukriya|"
+    r"blame|fault|block|goodbye|remove|regret|kill|suicide|mar|pagal|jahil|badtameez|ghatiya|zaleel|"
+    r"busy|ignore|avoid|whatever|fine|hahaha|password|location|overreact|crazy|boundary|space)\b",
+    re.IGNORECASE,
+)
+
+
+def _select_high_signal_slice(indexed_messages: list[dict[str, Any]], max_count: int = 450) -> list[dict[str, Any]]:
+    """For very large exports (e.g., 5,000-15,000+ msgs), preserves timeline coverage + conflict/warmth bursts."""
+    n = len(indexed_messages)
+    if n <= max_count:
+        return indexed_messages
+
+    keep_pos: set[int] = set()
+    # Evenly spaced timeline anchors (~180 messages)
+    step = max(1, n // 180)
+    for i in range(0, n, step):
+        keep_pos.add(i)
+    # Recent tail (~60 messages)
+    for i in range(max(0, n - 60), n):
+        keep_pos.add(i)
+
+    # High-signal turns + immediate context neighbors
+    for i, m in enumerate(indexed_messages):
+        if len(keep_pos) >= max_count:
+            break
+        if _SIGNAL_RE.search(m.get("text", "")):
+            for nb in (i - 1, i, i + 1):
+                if 0 <= nb < n:
+                    keep_pos.add(nb)
+
+    sorted_pos = sorted(keep_pos)[:max_count]
+    return [indexed_messages[p] for p in sorted_pos]
+
+
 def analyze(
     messages: list[dict[str, Any]],
     person_a: str,
@@ -147,6 +185,7 @@ def analyze(
         progress_callback("Computing deterministic conversation metrics...", 10)
 
     stats = compute_deterministic_stats(indexed_messages, person_a, person_b)
+    analysis_subset = _select_high_signal_slice(indexed_messages, max_count=450)
 
     vec_store = store or get_vector_store()
     emb_service = embedder
@@ -160,14 +199,14 @@ def analyze(
             progress_callback("Generating message & context vector embeddings...", 22)
         try:
             msg_vec_count = index_message_embeddings(
-                indexed_messages=indexed_messages,
+                indexed_messages=analysis_subset,
                 analysis_id=aid,
                 user_id=uid,
                 embedder=emb_service,
                 store=vec_store,
             )
             ctx_windows = index_context_embeddings(
-                indexed_messages=indexed_messages,
+                indexed_messages=analysis_subset,
                 analysis_id=aid,
                 user_id=uid,
                 embedder=emb_service,
@@ -177,15 +216,13 @@ def analyze(
         except Exception as e:
             print(f"[Embeddings] Warning during message/context indexing: {type(e).__name__}: {e}")
 
-    chunks = [(i, indexed_messages[i : i + CHUNK_SIZE]) for i in range(0, total_msgs, CHUNK_SIZE)]
+    chunks = [(i, analysis_subset[i : i + CHUNK_SIZE]) for i in range(0, len(analysis_subset), CHUNK_SIZE)]
     all_candidate_events: list[BehaviorEvent] = []
     chunk_summaries: list[str] = []
 
-    for n, (start_idx, chunk_msgs) in enumerate(chunks, 1):
-        if progress_callback:
-            progress_callback(f"Analyzing behavioral section {n} of {len(chunks)}...", 30 + int((n / max(1, len(chunks))) * 30))
-
-        ctx_msgs = indexed_messages[max(0, start_idx - OVERLAP) : start_idx]
+    def _run_chunk(args: tuple[int, tuple[int, list[dict[str, Any]]]]):
+        n, (start_idx, chunk_msgs) = args
+        ctx_msgs = analysis_subset[max(0, start_idx - OVERLAP) : start_idx]
         prompt = f"""PASS A: MULTI-LABEL BEHAVIORAL & TONE EXTRACTION
 Person A = {person_a}
 Person B = {person_b}
@@ -219,11 +256,24 @@ For each event:
 """
         try:
             res: ChunkBehaviorEvents = _call_gemini(prompt, ChunkBehaviorEvents)
-            all_candidate_events.extend(res.events)
-            if res.section_summary:
-                chunk_summaries.append(f"Section {n}: {res.section_summary}")
+            return res.events, (f"Section {n}: {res.section_summary}" if res.section_summary else "")
         except Exception:
-            chunk_summaries.append(f"Section {n}: Analyzed ({len(chunk_msgs)} messages)")
+            return [], f"Section {n}: Analyzed ({len(chunk_msgs)} messages)"
+
+    if progress_callback:
+        progress_callback("Analyzing behavioral sections with Gemini...", 45)
+    if len(chunks) <= 1:
+        for pair in enumerate(chunks, 1):
+            evts, summary_line = _run_chunk(pair)
+            all_candidate_events.extend(evts)
+            if summary_line:
+                chunk_summaries.append(summary_line)
+    else:
+        with ThreadPoolExecutor(max_workers=min(3, len(chunks))) as pool:
+            for evts, summary_line in pool.map(_run_chunk, enumerate(chunks, 1)):
+                all_candidate_events.extend(evts)
+                if summary_line:
+                    chunk_summaries.append(summary_line)
 
     if progress_callback:
         progress_callback("Auditing verbatim evidence & building behavioral episodes...", 68)

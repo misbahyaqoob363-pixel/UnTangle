@@ -322,34 +322,42 @@ class MainViewModel @Inject constructor(
                 }
             }
 
-            val result = repository.runFullAnalysis(
-                filename = _importedFileName.value,
-                rawText = _importedRawText.value,
-                parsedMessages = parsed.messages,
-                personA = pA,
-                personB = pB,
-                lensId = _selectedLensId.value,
-                duration = _relationshipDuration.value,
-                contextNote = _userContextNote.value,
-                onProgress = { msg, pct ->
-                    _progressMessage.value = msg
-                    if (pct > _progressPercent.value) _progressPercent.value = pct
-                }
-            )
-            ticker.cancel()
+            try {
+                val result = repository.runFullAnalysis(
+                    filename = _importedFileName.value,
+                    rawText = _importedRawText.value,
+                    parsedMessages = parsed.messages,
+                    personA = pA,
+                    personB = pB,
+                    lensId = _selectedLensId.value,
+                    duration = _relationshipDuration.value,
+                    contextNote = _userContextNote.value,
+                    onProgress = { msg, pct ->
+                        _progressMessage.value = msg
+                        if (pct > _progressPercent.value) _progressPercent.value = pct
+                    }
+                )
+                ticker.cancel()
 
-            result.fold(
-                onSuccess = { saved ->
-                    _progressPercent.value = 100
-                    _progressMessage.value = "Analysis complete!"
-                    setActiveRecord(saved)
-                    delay(350)
-                    _events.emit(UiEvent.Navigate("dashboard", popUpToHome = true))
-                },
-                onFailure = { err ->
-                    _analysisError.value = err.message ?: "Unable to connect to backend server."
-                }
-            )
+                result.fold(
+                    onSuccess = { saved ->
+                        _progressPercent.value = 100
+                        _progressMessage.value = "Analysis complete!"
+                        setActiveRecord(saved)
+                        delay(350)
+                        _events.emit(UiEvent.Navigate("dashboard", popUpToHome = true))
+                    },
+                    onFailure = { err ->
+                        if (err !is kotlinx.coroutines.CancellationException &&
+                            err.message?.contains("cancelled", ignoreCase = true) != true
+                        ) {
+                            _analysisError.value = err.message ?: "Unable to connect to backend server."
+                        }
+                    }
+                )
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                ticker.cancel()
+            }
         }
     }
 

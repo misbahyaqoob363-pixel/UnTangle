@@ -486,22 +486,27 @@ class UnTangleRepository @Inject constructor(
     private suspend fun <T> safeCall(block: suspend () -> T): Result<T> {
         return try {
             Result.success(block())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: HttpException) {
             val errBody = e.response()?.errorBody()?.string().orEmpty()
-            val msg = if (errBody.contains("Protected by Vercel Authentication", ignoreCase = true) ||
-                errBody.contains("vercel_auth_enabled", ignoreCase = true)
-            ) {
-                "Vercel Deployment Protection is blocking API access. In Vercel → Settings → Deployment Protection, turn OFF 'Vercel Authentication' so the mobile app can reach your live backend."
-            } else {
-                extractDetail(errBody) ?: "Server returned HTTP ${e.code()}"
+            val msg = when {
+                errBody.contains("Protected by Vercel Authentication", ignoreCase = true) ||
+                    errBody.contains("vercel_auth_enabled", ignoreCase = true) ->
+                    "Vercel Deployment Protection is blocking API access. Turn OFF 'Vercel Authentication' in Vercel Settings."
+                e.code() == 504 || e.code() == 502 ->
+                    "Server timed out processing this large chat (${e.code()}). Tap 'Run On-Device Preview Analysis' below for instant full analysis."
+                else -> extractDetail(errBody) ?: "Server returned HTTP ${e.code()}"
             }
             Result.failure(IllegalStateException(msg))
+        } catch (e: java.net.SocketTimeoutException) {
+            Result.failure(IOException("The server took too long to respond on this chat. Tap 'Retry AI Server' or use instant 'On-Device Preview Analysis' below."))
         } catch (_: IOException) {
-            Result.failure(IOException("Cannot reach Tangle backend server. Check the API URL in Settings or use On-Device Preview."))
+            Result.failure(IOException("Cannot reach UnTangle server. Check your internet connection or use On-Device Preview below."))
         } catch (e: Exception) {
             val m = e.message.orEmpty()
             if (m.contains("<!DOCTYPE", ignoreCase = true) || m.contains("Illegal input", ignoreCase = true)) {
-                Result.failure(IllegalStateException("Vercel returned an HTML login page instead of JSON. Disable 'Vercel Authentication' in Vercel → Settings → Deployment Protection."))
+                Result.failure(IllegalStateException("Vercel returned an HTML login page instead of JSON. Disable 'Vercel Authentication' in Vercel Settings."))
             } else {
                 Result.failure(e)
             }

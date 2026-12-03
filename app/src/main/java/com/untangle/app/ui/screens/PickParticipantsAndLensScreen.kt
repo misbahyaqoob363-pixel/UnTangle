@@ -117,6 +117,32 @@ fun PickParticipantsAndLensScreen(
             }
         }
 
+        // Clear 1-tap "Who are YOU in this chat?" selector
+        item {
+            BrutalCard(backgroundColor = colors.surface) {
+                Text(
+                    text = "Who are YOU in this chat?",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    parsedChat.participants.take(8).forEach { p ->
+                        val isMe = p == selectedPersonA
+                        BrutalPill(
+                            text = if (isMe) "✓ I am $p" else "I am $p",
+                            backgroundColor = if (isMe) colors.pink else colors.surfaceElevated,
+                            contentColor = if (isMe) Color.White else colors.textPrimary,
+                            onClick = { onSelectPersonA(p) }
+                        )
+                    }
+                }
+            }
+        }
+
         // Side-by-side You vs Them cards + swap button (tap either card to pick who you are)
         item {
             var showYouMenu by remember { mutableStateOf(false) }
@@ -311,12 +337,6 @@ fun PickParticipantsAndLensScreen(
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.textPrimary
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Calibrates behavioral thresholds, tone interpretation & insights.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
-                )
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -336,20 +356,12 @@ fun PickParticipantsAndLensScreen(
                     ) {
                         Text(text = activeLens?.emoji ?: "✨", fontSize = 24.sp)
                         Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeLens?.label ?: "Select Relationship Lens",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary
-                            )
-                            if (!activeLens?.description.isNullOrBlank()) {
-                                Text(
-                                    text = activeLens?.description.orEmpty(),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textSecondary
-                                )
-                            }
-                        }
+                        Text(
+                            text = activeLens?.label ?: "Select Relationship Lens",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = if (lensMenuExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
@@ -375,18 +387,12 @@ fun PickParticipantsAndLensScreen(
                                     ) {
                                         Text(text = lens.emoji, fontSize = 20.sp)
                                         Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = lens.label,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = colors.textPrimary
-                                            )
-                                            Text(
-                                                text = lens.description,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.textSecondary
-                                            )
-                                        }
+                                        Text(
+                                            text = lens.label,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = colors.textPrimary,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         if (selected) {
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Icon(

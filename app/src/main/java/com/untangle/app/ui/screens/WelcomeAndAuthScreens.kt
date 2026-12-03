@@ -158,10 +158,25 @@ fun AuthScreen(
     var emailError by remember { mutableStateOf<String?>(null) }
     var passwordError by remember { mutableStateOf<String?>(null) }
 
+    fun validateSignUpPassword(pw: String): String? {
+        if (pw.length < 8) return "Password must be at least 8 characters"
+        if (!pw.any { it.isDigit() }) return "Password must include at least 1 number"
+        if (!pw.any { !it.isLetterOrDigit() && !it.isWhitespace() }) {
+            return "Password must include at least 1 special character (!@#\$...)"
+        }
+        return null
+    }
+
     fun submit() {
         nameError = if (isSignUp && name.trim().length < 2) "Enter at least 2 characters" else null
         emailError = if (!Regex("""^[^\s@]+@[^\s@]+\.[^\s@]+$""").matches(email.trim())) "Enter a valid email" else null
-        passwordError = if (password.length < 6) "Password must be at least 6 characters" else null
+        passwordError = if (isSignUp) {
+            validateSignUpPassword(password)
+        } else if (password.length < 6) {
+            "Password must be at least 6 characters"
+        } else {
+            null
+        }
         if (nameError == null && emailError == null && passwordError == null) {
             val resolvedName = if (isSignUp) name.trim() else email.substringBefore("@").replaceFirstChar { it.uppercase() }
             onAuthSuccess(resolvedName, email.trim())
@@ -282,7 +297,7 @@ fun AuthScreen(
             BrutalInput(
                 value = password,
                 onValueChange = { password = it; passwordError = null },
-                placeholder = if (isSignUp) "Create Password (6+ chars)" else "Password",
+                placeholder = if (isSignUp) "Password (8+ chars, number & symbol)" else "Password",
                 leadingIcon = Icons.Rounded.Lock,
                 errorText = passwordError,
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
@@ -300,6 +315,15 @@ fun AuthScreen(
                 }
             )
 
+            if (isSignUp) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Must be 8+ characters including at least 1 number and 1 special character.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary
+                )
+            }
+
             Spacer(modifier = Modifier.height(14.dp))
 
             BrutalButton(
@@ -307,15 +331,6 @@ fun AuthScreen(
                 onClick = ::submit,
                 containerColor = colors.purple,
                 contentColor = Color.White
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            BrutalButton(
-                text = "Continue as Guest",
-                onClick = { onAuthSuccess("Guest Explorer", "guest@untangle.app") },
-                containerColor = colors.pastelYellow,
-                contentColor = Color(0xFF0F0E17)
             )
         }
     }

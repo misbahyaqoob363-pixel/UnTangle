@@ -68,7 +68,7 @@ fun LiveAnalysisProgressScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = if (errorMessage == null) "Analyzing your connection..." else "Backend Server Unreachable",
+            text = if (errorMessage == null) "Analyzing your connection..." else "Analysis Interrupted",
             style = MaterialTheme.typography.headlineMedium,
             color = colors.textPrimary,
             textAlign = TextAlign.Center
