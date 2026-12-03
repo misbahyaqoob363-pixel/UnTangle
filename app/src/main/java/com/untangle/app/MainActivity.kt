@@ -144,6 +144,9 @@ private fun UnTangleRootApp(viewModel: MainViewModel) {
     val apiBaseUrl by viewModel.apiBaseUrl.collectAsStateWithLifecycle()
     val serverStatus by viewModel.serverStatus.collectAsStateWithLifecycle()
     val isCheckingServer by viewModel.isCheckingServer.collectAsStateWithLifecycle()
+    val authError by viewModel.authError.collectAsStateWithLifecycle()
+    val isAuthLoading by viewModel.isAuthLoading.collectAsStateWithLifecycle()
+    val isSyncingHistory by viewModel.isSyncingHistory.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { ev ->
@@ -255,13 +258,12 @@ private fun UnTangleRootApp(viewModel: MainViewModel) {
                     composable(ScreenRoute.AUTH.route) {
                         AuthScreen(
                             isDarkMode = isDarkMode,
+                            isLoading = isAuthLoading,
+                            serverError = authError,
                             onToggleTheme = viewModel::toggleTheme,
-                            onAuthSuccess = { name, email ->
-                                viewModel.completeAuth(name, email)
-                                navController.navigate(ScreenRoute.HOME.route) {
-                                    popUpTo(0) { inclusive = true }
-                                    launchSingleTop = true
-                                }
+                            onClearServerError = viewModel::clearAuthError,
+                            onAuthSubmit = { isSignUp, name, email, password ->
+                                viewModel.submitAuth(isSignUp, name, email, password)
                             }
                         )
                     }
@@ -362,15 +364,29 @@ private fun UnTangleRootApp(viewModel: MainViewModel) {
                     composable(ScreenRoute.SETTINGS.route) {
                         SettingsScreen(
                             user = userAccount,
+                            savedAnalyses = savedAnalyses,
                             isDarkMode = isDarkMode,
                             apiBaseUrl = apiBaseUrl,
                             serverStatus = serverStatus,
                             isCheckingServer = isCheckingServer,
+                            isSyncingHistory = isSyncingHistory,
                             onSetDarkMode = viewModel::setDarkMode,
                             onSaveApiUrl = viewModel::saveApiBaseUrl,
                             onTestConnection = viewModel::testServerConnection,
+                            onSyncHistory = { viewModel.syncHistoryFromCloud() },
+                            onOpenAnalysis = { rec -> viewModel.selectSavedAnalysis(rec) },
+                            onDeleteAnalysis = viewModel::deleteAnalysis,
+                            onOpenAiChat = {
+                                navController.navigate(ScreenRoute.ADVISOR.route) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onSaveProfile = viewModel::updateProfile,
+                            onSetPrivacyToggles = viewModel::updatePrivacyToggles,
+                            onUpdatePassword = viewModel::updatePassword,
                             onClearLocalHistory = viewModel::clearAllLocalHistory,
                             onClearServerUploads = viewModel::clearServerUploads,
+                            onDeleteAccount = viewModel::deleteAccount,
                             onSignOut = viewModel::signOut
                         )
                     }

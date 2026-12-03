@@ -34,7 +34,7 @@ from pydantic import BaseModel
 import ai
 import advisor as advisor_svc
 import parser as P
-from db import get_last_db_error, get_vector_store
+from db import get_last_db_error, get_vector_store, validate_password_strength
 from lenses import LENSES
 from schemas import AdvisorRequest, AdvisorResponse
 
@@ -88,6 +88,94 @@ class Req(BaseModel):
 
 def _resolve_user_id(body_uid: str | None = None, header_uid: str | None = None) -> str:
     return (body_uid or header_uid or "default_user").strip() or "default_user"
+
+
+class SignUpReq(BaseModel):
+    name: str
+    email: str
+    password: str
+    user_char: str = "sparky"
+    them_char: str = "boba"
+
+
+class SignInReq(BaseModel):
+    email: str
+    password: str
+
+
+class ProfileUpdateReq(BaseModel):
+    email: str
+    name: str
+    bio: str = ""
+    user_char: str = "sparky"
+    them_char: str = "boba"
+
+
+class PasswordUpdateReq(BaseModel):
+    email: str
+    current_password: str
+    new_password: str
+
+
+@app.post("/api/auth/signup")
+def auth_signup(req: SignUpReq):
+    pw_err = validate_password_strength(req.password)
+    if pw_err:
+        raise HTTPException(400, pw_err)
+    res = get_vector_store().sign_up_profile(
+        name=req.name,
+        email=req.email,
+        password=req.password,
+        user_char=req.user_char,
+        them_char=req.them_char,
+    )
+    if not res.get("success"):
+        raise HTTPException(409, res.get("error", "Sign up failed"))
+    return {"ok": True, "profile": res["profile"]}
+
+
+@app.post("/api/auth/signin")
+def auth_signin(req: SignInReq):
+    res = get_vector_store().sign_in_profile(email=req.email, password=req.password)
+    if not res.get("success"):
+        raise HTTPException(401, res.get("error", "Invalid credentials"))
+    return {"ok": True, "profile": res["profile"]}
+
+
+@app.post("/api/profile")
+def profile_update(req: ProfileUpdateReq):
+    res = get_vector_store().update_profile(
+        email=req.email,
+        name=req.name,
+        bio=req.bio,
+        user_char=req.user_char,
+        them_char=req.them_char,
+    )
+    if not res.get("success"):
+        raise HTTPException(400, res.get("error", "Profile update failed"))
+    return {"ok": True, "profile": res["profile"]}
+
+
+@app.post("/api/auth/password")
+def auth_password(req: PasswordUpdateReq):
+    pw_err = validate_password_strength(req.new_password)
+    if pw_err:
+        raise HTTPException(400, pw_err)
+    res = get_vector_store().update_password(
+        email=req.email,
+        current_password=req.current_password,
+        new_password=req.new_password,
+    )
+    if not res.get("success"):
+        raise HTTPException(400, res.get("error", "Password update failed"))
+    return {"ok": True}
+
+
+@app.delete("/api/auth/account")
+def auth_delete(email: str, x_user_id: str | None = Header(default=None)):
+    uid = _resolve_user_id(header_uid=x_user_id)
+    get_vector_store().delete_account(email=email, user_id=uid)
+    return {"ok": True}
 
 
 @app.get("/")

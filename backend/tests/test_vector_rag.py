@@ -420,3 +420,48 @@ def test_fastapi_endpoints_compatibility_and_user_isolation(tmp_path, monkeypatc
 
     reset_vector_store_for_tests(None)
 
+
+def test_auth_profiles_and_password_rules(tmp_path):
+    from fastapi.testclient import TestClient
+    import main as app_main
+    from db import reset_vector_store_for_tests
+
+    local_store = LocalSqliteVectorStore(db_path=tmp_path / "auth_vectors.db", expected_dim=768)
+    reset_vector_store_for_tests(local_store)
+    client = TestClient(app_main.app)
+
+    # Weak password must be rejected
+    r_weak = client.post("/api/auth/signup", json={"name": "Misbah", "email": "misbah@test.com", "password": "simplepw"})
+    assert r_weak.status_code == 400
+
+    # Valid password (8+ chars, number, special char) creates profile
+    r_ok = client.post("/api/auth/signup", json={"name": "Misbah", "email": "misbah@test.com", "password": "Pass@1234"})
+    assert r_ok.status_code == 200
+    assert r_ok.json()["profile"]["email"] == "misbah@test.com"
+
+    # Duplicate email returns 409
+    r_dup = client.post("/api/auth/signup", json={"name": "Misbah", "email": "misbah@test.com", "password": "Pass@1234"})
+    assert r_dup.status_code == 409
+
+    # Wrong password returns 401
+    r_bad_pw = client.post("/api/auth/signin", json={"email": "misbah@test.com", "password": "Wrong@999"})
+    assert r_bad_pw.status_code == 401
+
+    # Sign in & profile update
+    r_in = client.post("/api/auth/signin", json={"email": "misbah@test.com", "password": "Pass@1234"})
+    assert r_in.status_code == 200
+    assert r_in.json()["profile"]["name"] == "Misbah"
+
+    r_prof = client.post("/api/profile", json={
+        "email": "misbah@test.com",
+        "name": "Misbah Yaqoob",
+        "bio": "Clear boundaries",
+        "user_char": "nova",
+        "them_char": "mochi",
+    })
+    assert r_prof.status_code == 200
+    assert r_prof.json()["profile"]["user_char"] == "nova"
+
+    reset_vector_store_for_tests(None)
+
+

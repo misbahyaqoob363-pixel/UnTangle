@@ -27,6 +27,12 @@ class UserPreferencesRepository @Inject constructor(
         private val KEY_AUTHENTICATED = booleanPreferencesKey("is_authenticated")
         private val KEY_USER_NAME = stringPreferencesKey("user_name")
         private val KEY_USER_EMAIL = stringPreferencesKey("user_email")
+        private val KEY_USER_BIO = stringPreferencesKey("user_bio")
+        private val KEY_USER_ROLE = stringPreferencesKey("user_role")
+        private val KEY_USER_CHAR = stringPreferencesKey("user_char")
+        private val KEY_THEM_CHAR = stringPreferencesKey("them_char")
+        private val KEY_LOCAL_FIRST = booleanPreferencesKey("local_first_processing")
+        private val KEY_AUTO_ANONYMIZE = booleanPreferencesKey("auto_anonymize_names")
         private val KEY_HAS_SEEN_WELCOME = booleanPreferencesKey("has_seen_welcome")
     }
 
@@ -43,7 +49,13 @@ class UserPreferencesRepository @Inject constructor(
     val userAccount: Flow<UserAccount> = context.dataStore.data.map { prefs ->
         UserAccount(
             name = prefs[KEY_USER_NAME] ?: "Explorer",
-            email = prefs[KEY_USER_EMAIL] ?: "guest@untangle.app"
+            email = prefs[KEY_USER_EMAIL] ?: "guest@untangle.app",
+            role = prefs[KEY_USER_ROLE] ?: "UnTangle Member",
+            bio = prefs[KEY_USER_BIO] ?: "Decoding chat patterns & spotting mixed signals.",
+            userChar = prefs[KEY_USER_CHAR] ?: "sparky",
+            themChar = prefs[KEY_THEM_CHAR] ?: "boba",
+            localFirstProcessing = prefs[KEY_LOCAL_FIRST] ?: true,
+            autoAnonymizeNames = prefs[KEY_AUTO_ANONYMIZE] ?: false
         )
     }
 
@@ -59,12 +71,46 @@ class UserPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[KEY_HAS_SEEN_WELCOME] = seen }
     }
 
-    suspend fun saveAuthSession(name: String, email: String) {
+    suspend fun saveAuthSession(
+        name: String,
+        email: String,
+        bio: String = "Decoding chat patterns & spotting mixed signals.",
+        role: String = "UnTangle Member",
+        userChar: String = "sparky",
+        themChar: String = "boba"
+    ) {
         context.dataStore.edit {
             it[KEY_AUTHENTICATED] = true
             it[KEY_HAS_SEEN_WELCOME] = true
             it[KEY_USER_NAME] = name.ifBlank { "Explorer" }
-            it[KEY_USER_EMAIL] = email.ifBlank { "guest@untangle.app" }
+            it[KEY_USER_EMAIL] = email.trim().lowercase().ifBlank { "guest@untangle.app" }
+            it[KEY_USER_BIO] = bio.ifBlank { "Decoding chat patterns & spotting mixed signals." }
+            it[KEY_USER_ROLE] = role.ifBlank { "UnTangle Member" }
+            it[KEY_USER_CHAR] = userChar.ifBlank { "sparky" }
+            it[KEY_THEM_CHAR] = themChar.ifBlank { "boba" }
+        }
+    }
+
+    suspend fun updateProfileLocal(
+        name: String,
+        email: String,
+        bio: String,
+        userChar: String,
+        themChar: String
+    ) {
+        context.dataStore.edit {
+            it[KEY_USER_NAME] = name.ifBlank { "Explorer" }
+            if (email.isNotBlank()) it[KEY_USER_EMAIL] = email.trim().lowercase()
+            it[KEY_USER_BIO] = bio
+            it[KEY_USER_CHAR] = userChar
+            it[KEY_THEM_CHAR] = themChar
+        }
+    }
+
+    suspend fun setPrivacyToggles(localFirst: Boolean? = null, autoAnonymize: Boolean? = null) {
+        context.dataStore.edit {
+            if (localFirst != null) it[KEY_LOCAL_FIRST] = localFirst
+            if (autoAnonymize != null) it[KEY_AUTO_ANONYMIZE] = autoAnonymize
         }
     }
 

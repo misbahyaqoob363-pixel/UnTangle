@@ -8,6 +8,7 @@ import com.untangle.app.data.local.db.AppDatabase
 import com.untangle.app.data.local.db.VectorDao
 import com.untangle.app.data.local.prefs.UserPreferencesRepository
 import com.untangle.app.data.remote.TangleApiService
+import com.untangle.app.data.remote.TangleAuthApi
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -90,6 +91,11 @@ object AppModule {
     @Singleton
     fun provideApiService(retrofit: Retrofit): TangleApiService =
         retrofit.create(TangleApiService::class.java)
+
+    @Provides
+    @Singleton
+    fun provideAuthApi(retrofit: Retrofit): TangleAuthApi =
+        retrofit.create(TangleAuthApi::class.java)
 
     @Provides
     @Singleton

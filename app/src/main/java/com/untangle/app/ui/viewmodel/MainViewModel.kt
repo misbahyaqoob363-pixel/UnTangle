@@ -128,6 +128,15 @@ class MainViewModel @Inject constructor(
     private val _isCheckingServer = MutableStateFlow(false)
     val isCheckingServer: StateFlow<Boolean> = _isCheckingServer.asStateFlow()
 
+    private val _authError = MutableStateFlow<String?>(null)
+    val authError: StateFlow<String?> = _authError.asStateFlow()
+
+    private val _isAuthLoading = MutableStateFlow(false)
+    val isAuthLoading: StateFlow<Boolean> = _isAuthLoading.asStateFlow()
+
+    private val _isSyncingHistory = MutableStateFlow(false)
+    val isSyncingHistory: StateFlow<Boolean> = _isSyncingHistory.asStateFlow()
+
     private val _events = MutableSharedFlow<UiEvent>()
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
@@ -191,6 +200,124 @@ class MainViewModel @Inject constructor(
     fun completeAuth(name: String, email: String) {
         viewModelScope.launch {
             prefs.saveAuthSession(name, email)
+        }
+    }
+
+    fun clearAuthError() {
+        _authError.value = null
+    }
+
+    fun submitAuth(
+        isSignUp: Boolean,
+        name: String,
+        email: String,
+        password: String
+    ) {
+        if (_isAuthLoading.value) return
+        viewModelScope.launch {
+            _authError.value = null
+            _isAuthLoading.value = true
+            val res = if (isSignUp) {
+                repository.signUpRemote(name.trim(), email.trim(), password)
+            } else {
+                repository.signInRemote(email.trim(), password)
+            }
+            _isAuthLoading.value = false
+            res.fold(
+                onSuccess = { profile ->
+                    prefs.saveAuthSession(
+                        name = profile.name,
+                        email = profile.email,
+                        bio = profile.bio,
+                        role = profile.role,
+                        userChar = profile.userChar,
+                        themChar = profile.themChar
+                    )
+                    if (!isSignUp) {
+                        syncHistoryFromCloud(silent = true)
+                    }
+                    _events.emit(UiEvent.Toast(if (isSignUp) "Account saved to Neon" else "Welcome back, ${profile.name}!"))
+                    _events.emit(UiEvent.Navigate("home", popUpToHome = true))
+                },
+                onFailure = { err ->
+                    _authError.value = err.message ?: "Authentication failed"
+                }
+            )
+        }
+    }
+
+    fun updateProfile(
+        name: String,
+        bio: String,
+        userChar: String,
+        themChar: String
+    ) {
+        val current = userAccount.value
+        viewModelScope.launch {
+            prefs.updateProfileLocal(name.trim(), current.email, bio.trim(), userChar, themChar)
+            val res = repository.updateProfileRemote(
+                email = current.email,
+                name = name.trim(),
+                bio = bio.trim(),
+                userChar = userChar,
+                themChar = themChar
+            )
+            res.fold(
+                onSuccess = { _events.emit(UiEvent.Toast("Profile saved to Neon")) },
+                onFailure = { _events.emit(UiEvent.Toast("Saved locally (server offline)")) }
+            )
+        }
+    }
+
+    fun updatePrivacyToggles(localFirst: Boolean? = null, autoAnonymize: Boolean? = null) {
+        viewModelScope.launch {
+            prefs.setPrivacyToggles(localFirst, autoAnonymize)
+        }
+    }
+
+    fun updatePassword(currentPassword: String, newPassword: String, onDone: (String?) -> Unit) {
+        val email = userAccount.value.email
+        viewModelScope.launch {
+            val res = repository.updatePasswordRemote(email, currentPassword, newPassword)
+            res.fold(
+                onSuccess = {
+                    onDone(null)
+                    _events.emit(UiEvent.Toast("Password updated"))
+                },
+                onFailure = { err -> onDone(err.message ?: "Could not update password") }
+            )
+        }
+    }
+
+    fun syncHistoryFromCloud(silent: Boolean = false) {
+        if (_isSyncingHistory.value) return
+        viewModelScope.launch {
+            _isSyncingHistory.value = true
+            val res = repository.syncServerHistory()
+            _isSyncingHistory.value = false
+            if (!silent) {
+                res.fold(
+                    onSuccess = { count ->
+                        val msg = if (count > 0) "Synced $count analysis(es) from Neon" else "Cloud analyses are up to date"
+                        _events.emit(UiEvent.Toast(msg))
+                    },
+                    onFailure = { err ->
+                        _events.emit(UiEvent.Toast(err.message ?: "Could not sync cloud analyses"))
+                    }
+                )
+            }
+        }
+    }
+
+    fun deleteAccount() {
+        val email = userAccount.value.email
+        viewModelScope.launch {
+            runCatching { repository.deleteAccountRemote(email) }
+            repository.clearAllLocalHistory()
+            _activeAnalysis.value = null
+            prefs.signOut()
+            _events.emit(UiEvent.Toast("Account deleted"))
+            _events.emit(UiEvent.Navigate("auth", popUpToHome = true))
         }
     }
 

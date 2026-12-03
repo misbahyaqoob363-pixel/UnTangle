@@ -9,12 +9,16 @@ Supports:
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import math
 import os
 import re
+import secrets
 import sqlite3
 import threading
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +74,33 @@ def _fts_token_score(query: str, text: str) -> float:
         return 0.0
     overlap = len(q_tokens & t_tokens)
     return overlap / max(1.0, len(q_tokens))
+
+
+def _hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000).hex()
+    return f"pbkdf2_sha256${salt}${dk}"
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    if not stored or "$" not in stored:
+        return False
+    parts = stored.split("$")
+    if len(parts) != 3 or parts[0] != "pbkdf2_sha256":
+        return False
+    _, salt, expected_hex = parts
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000).hex()
+    return hmac.compare_digest(dk, expected_hex)
+
+
+def validate_password_strength(password: str) -> str | None:
+    if len(password or "") < 8:
+        return "Password must be at least 8 characters."
+    if not any(ch.isdigit() for ch in password):
+        return "Password must include at least 1 number."
+    if not any(not ch.isalnum() and not ch.isspace() for ch in password):
+        return "Password must include at least 1 special character."
+    return None
 
 
 class BaseVectorStore:
@@ -882,6 +913,157 @@ class PostgresVectorStore(BaseVectorStore):
                     cur.execute("DELETE FROM analysis_reports WHERE user_id = %s", (user_id,))
                     cur.execute("DELETE FROM chat_uploads WHERE user_id = %s", (user_id,))
 
+    def sign_up_profile(
+        self,
+        *,
+        name: str,
+        email: str,
+        password: str,
+        user_char: str = "sparky",
+        them_char: str = "boba",
+    ) -> dict[str, Any]:
+        self.ensure_schema()
+        clean_email = email.strip().lower()
+        clean_name = name.strip() or clean_email.split("@")[0]
+        pwd_hash = _hash_password(password)
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id::text FROM profiles WHERE LOWER(email) = %s LIMIT 1", (clean_email,))
+                if cur.fetchone():
+                    return {"success": False, "error": "An account with this email already exists."}
+                cur.execute(
+                    """
+                    INSERT INTO profiles (name, email, password_hash, bio, role, user_char, them_char)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    RETURNING id::text, name, email, bio, role, user_char, them_char
+                    """,
+                    (
+                        clean_name,
+                        clean_email,
+                        pwd_hash,
+                        "Decoding chat patterns & spotting mixed signals.",
+                        "UnTangle Member",
+                        user_char,
+                        them_char,
+                    ),
+                )
+                row = cur.fetchone()
+                return {
+                    "success": True,
+                    "profile": {
+                        "id": row[0],
+                        "name": row[1],
+                        "email": row[2],
+                        "bio": row[3] or "",
+                        "role": row[4] or "UnTangle Member",
+                        "user_char": row[5] or "sparky",
+                        "them_char": row[6] or "boba",
+                    },
+                }
+
+    def sign_in_profile(self, *, email: str, password: str) -> dict[str, Any]:
+        self.ensure_schema()
+        clean_email = email.strip().lower()
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id::text, name, email, password_hash, bio, role, user_char, them_char
+                    FROM profiles WHERE LOWER(email) = %s LIMIT 1
+                    """,
+                    (clean_email,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return {"success": False, "error": "No account found with this email."}
+                if not _verify_password(password, row[3]):
+                    return {"success": False, "error": "Incorrect password."}
+                return {
+                    "success": True,
+                    "profile": {
+                        "id": row[0],
+                        "name": row[1],
+                        "email": row[2],
+                        "bio": row[4] or "",
+                        "role": row[5] or "UnTangle Member",
+                        "user_char": row[6] or "sparky",
+                        "them_char": row[7] or "boba",
+                    },
+                }
+
+    def update_profile(
+        self,
+        *,
+        email: str,
+        name: str,
+        bio: str,
+        user_char: str = "sparky",
+        them_char: str = "boba",
+    ) -> dict[str, Any]:
+        self.ensure_schema()
+        clean_email = email.strip().lower()
+        clean_name = name.strip() or clean_email.split("@")[0]
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE profiles
+                    SET name = %s, bio = %s, user_char = %s, them_char = %s, updated_at = NOW()
+                    WHERE LOWER(email) = %s
+                    RETURNING id::text, name, email, bio, role, user_char, them_char
+                    """,
+                    (clean_name, bio, user_char, them_char, clean_email),
+                )
+                row = cur.fetchone()
+                if not row:
+                    cur.execute(
+                        """
+                        INSERT INTO profiles (name, email, password_hash, bio, role, user_char, them_char)
+                        VALUES (%s, %s, %s, %s, 'UnTangle Member', %s, %s)
+                        RETURNING id::text, name, email, bio, role, user_char, them_char
+                        """,
+                        (clean_name, clean_email, _hash_password(secrets.token_hex(12)), bio, user_char, them_char),
+                    )
+                    row = cur.fetchone()
+                return {
+                    "success": True,
+                    "profile": {
+                        "id": row[0],
+                        "name": row[1],
+                        "email": row[2],
+                        "bio": row[3] or "",
+                        "role": row[4] or "UnTangle Member",
+                        "user_char": row[5] or "sparky",
+                        "them_char": row[6] or "boba",
+                    },
+                }
+
+    def update_password(self, *, email: str, current_password: str, new_password: str) -> dict[str, Any]:
+        self.ensure_schema()
+        clean_email = email.strip().lower()
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT password_hash FROM profiles WHERE LOWER(email) = %s LIMIT 1", (clean_email,))
+                row = cur.fetchone()
+                if not row:
+                    return {"success": False, "error": "Account not found."}
+                if not _verify_password(current_password, row[0]):
+                    return {"success": False, "error": "Current password is incorrect."}
+                cur.execute(
+                    "UPDATE profiles SET password_hash = %s, updated_at = NOW() WHERE LOWER(email) = %s",
+                    (_hash_password(new_password), clean_email),
+                )
+                return {"success": True}
+
+    def delete_account(self, *, email: str, user_id: str) -> dict[str, Any]:
+        self.ensure_schema()
+        clean_email = email.strip().lower()
+        self.clear_all_user_data(user_id)
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM profiles WHERE LOWER(email) = %s", (clean_email,))
+        return {"success": True}
+
 
 class LocalSqliteVectorStore(BaseVectorStore):
     """Local SQLite + NumPy cosine fallback implementing identical isolation, dedup, and vector semantics."""
@@ -1037,6 +1219,19 @@ class LocalSqliteVectorStore(BaseVectorStore):
                     content TEXT NOT NULL,
                     metadata_json TEXT DEFAULT '{}',
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE IF NOT EXISTS profiles (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    email TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    bio TEXT DEFAULT '',
+                    role TEXT DEFAULT 'UnTangle Member',
+                    user_char TEXT DEFAULT 'sparky',
+                    them_char TEXT DEFAULT 'boba',
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
                 );
                 """
             )
@@ -1554,6 +1749,108 @@ class LocalSqliteVectorStore(BaseVectorStore):
                     conn.execute(f"DELETE FROM {tbl} WHERE user_id=?", (user_id,))
                 for tbl in ("advisor_messages", "analysis_reports", "chat_uploads"):
                     conn.execute(f"DELETE FROM {tbl} WHERE user_id=?", (user_id,))
+
+    def sign_up_profile(
+        self,
+        *,
+        name: str,
+        email: str,
+        password: str,
+        user_char: str = "sparky",
+        them_char: str = "boba",
+    ) -> dict[str, Any]:
+        clean_email = email.strip().lower()
+        clean_name = name.strip() or clean_email.split("@")[0]
+        pwd_hash = _hash_password(password)
+        pid = str(uuid.uuid4())
+        bio = "Decoding chat patterns & spotting mixed signals."
+        role = "UnTangle Member"
+        with self._lock, self._conn() as conn:
+            if conn.execute("SELECT id FROM profiles WHERE LOWER(email)=?", (clean_email,)).fetchone():
+                return {"success": False, "error": "An account with this email already exists."}
+            conn.execute(
+                "INSERT INTO profiles (id, name, email, password_hash, bio, role, user_char, them_char) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (pid, clean_name, clean_email, pwd_hash, bio, role, user_char, them_char),
+            )
+        return {
+            "success": True,
+            "profile": {"id": pid, "name": clean_name, "email": clean_email, "bio": bio, "role": role, "user_char": user_char, "them_char": them_char},
+        }
+
+    def sign_in_profile(self, *, email: str, password: str) -> dict[str, Any]:
+        clean_email = email.strip().lower()
+        with self._lock, self._conn() as conn:
+            row = conn.execute(
+                "SELECT id, name, email, password_hash, bio, role, user_char, them_char FROM profiles WHERE LOWER(email)=?",
+                (clean_email,),
+            ).fetchone()
+            if not row:
+                return {"success": False, "error": "No account found with this email."}
+            if not _verify_password(password, row["password_hash"]):
+                return {"success": False, "error": "Incorrect password."}
+            return {
+                "success": True,
+                "profile": {
+                    "id": row["id"],
+                    "name": row["name"],
+                    "email": row["email"],
+                    "bio": row["bio"] or "",
+                    "role": row["role"] or "UnTangle Member",
+                    "user_char": row["user_char"] or "sparky",
+                    "them_char": row["them_char"] or "boba",
+                },
+            }
+
+    def update_profile(
+        self,
+        *,
+        email: str,
+        name: str,
+        bio: str,
+        user_char: str = "sparky",
+        them_char: str = "boba",
+    ) -> dict[str, Any]:
+        clean_email = email.strip().lower()
+        clean_name = name.strip() or clean_email.split("@")[0]
+        with self._lock, self._conn() as conn:
+            row = conn.execute("SELECT id, role FROM profiles WHERE LOWER(email)=?", (clean_email,)).fetchone()
+            if row:
+                conn.execute(
+                    "UPDATE profiles SET name=?, bio=?, user_char=?, them_char=?, updated_at=CURRENT_TIMESTAMP WHERE LOWER(email)=?",
+                    (clean_name, bio, user_char, them_char, clean_email),
+                )
+                pid, role = row["id"], row["role"] or "UnTangle Member"
+            else:
+                pid, role = str(uuid.uuid4()), "UnTangle Member"
+                conn.execute(
+                    "INSERT INTO profiles (id, name, email, password_hash, bio, role, user_char, them_char) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (pid, clean_name, clean_email, _hash_password(secrets.token_hex(12)), bio, role, user_char, them_char),
+                )
+        return {
+            "success": True,
+            "profile": {"id": pid, "name": clean_name, "email": clean_email, "bio": bio, "role": role, "user_char": user_char, "them_char": them_char},
+        }
+
+    def update_password(self, *, email: str, current_password: str, new_password: str) -> dict[str, Any]:
+        clean_email = email.strip().lower()
+        with self._lock, self._conn() as conn:
+            row = conn.execute("SELECT password_hash FROM profiles WHERE LOWER(email)=?", (clean_email,)).fetchone()
+            if not row:
+                return {"success": False, "error": "Account not found."}
+            if not _verify_password(current_password, row["password_hash"]):
+                return {"success": False, "error": "Current password is incorrect."}
+            conn.execute(
+                "UPDATE profiles SET password_hash=?, updated_at=CURRENT_TIMESTAMP WHERE LOWER(email)=?",
+                (_hash_password(new_password), clean_email),
+            )
+        return {"success": True}
+
+    def delete_account(self, *, email: str, user_id: str) -> dict[str, Any]:
+        clean_email = email.strip().lower()
+        self.clear_all_user_data(user_id)
+        with self._lock, self._conn() as conn:
+            conn.execute("DELETE FROM profiles WHERE LOWER(email)=?", (clean_email,))
+        return {"success": True}
 
 
 _STORE_INSTANCE: BaseVectorStore | None = None

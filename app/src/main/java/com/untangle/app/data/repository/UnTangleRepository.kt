@@ -4,7 +4,13 @@ import com.untangle.app.data.local.db.AdvisorDao
 import com.untangle.app.data.local.db.AdvisorMessageEntity
 import com.untangle.app.data.local.db.AnalysisDao
 import com.untangle.app.data.local.db.AnalysisEntity
+import com.untangle.app.data.remote.AuthProfileDto
+import com.untangle.app.data.remote.PasswordUpdateRequest
+import com.untangle.app.data.remote.ProfileUpdateRequest
+import com.untangle.app.data.remote.SignInRequest
+import com.untangle.app.data.remote.SignUpRequest
 import com.untangle.app.data.remote.TangleApiService
+import com.untangle.app.data.remote.TangleAuthApi
 import com.untangle.app.data.remote.VercelResponseMapper
 import com.untangle.app.domain.model.AdvisorChatMessage
 import com.untangle.app.domain.model.AdvisorEvidence
@@ -60,6 +66,7 @@ data class SavedAnalysisRecord(
 @Singleton
 class UnTangleRepository @Inject constructor(
     private val api: TangleApiService,
+    private val authApi: TangleAuthApi,
     private val analysisDao: AnalysisDao,
     private val advisorDao: AdvisorDao,
     private val vectorRag: LocalVectorRagCoordinator,
@@ -107,6 +114,58 @@ class UnTangleRepository @Inject constructor(
                 supportedRelationshipTypes = lenses.map { it.id }
             )
         }
+    }
+
+    suspend fun signUpRemote(name: String, email: String, password: String): Result<AuthProfileDto> = safeCall {
+        authApi.signUp(SignUpRequest(name = name, email = email, password = password)).profile
+    }
+
+    suspend fun signInRemote(email: String, password: String): Result<AuthProfileDto> = safeCall {
+        authApi.signIn(SignInRequest(email = email, password = password)).profile
+    }
+
+    suspend fun updateProfileRemote(
+        email: String,
+        name: String,
+        bio: String,
+        userChar: String,
+        themChar: String
+    ): Result<AuthProfileDto> = safeCall {
+        authApi.updateProfile(ProfileUpdateRequest(email = email, name = name, bio = bio, userChar = userChar, themChar = themChar)).profile
+    }
+
+    suspend fun updatePasswordRemote(email: String, currentPassword: String, newPassword: String): Result<Boolean> = safeCall {
+        authApi.updatePassword(PasswordUpdateRequest(email = email, currentPassword = currentPassword, newPassword = newPassword)).ok
+    }
+
+    suspend fun deleteAccountRemote(email: String): Result<Boolean> = safeCall {
+        authApi.deleteAccount(email).ok
+    }
+
+    suspend fun syncServerHistory(): Result<Int> = safeCall {
+        val summaries = authApi.listAnalyses()
+        var synced = 0
+        for (item in summaries.take(25)) {
+            if (analysisDao.getById(item.id) != null) continue
+            val detail = runCatching { authApi.getAnalysisDetail(item.id) }.getOrNull() ?: continue
+            val rec = SavedAnalysisRecord(
+                id = detail.id,
+                personA = detail.personA,
+                personB = detail.personB,
+                relationshipType = detail.relationshipType,
+                createdAt = detail.createdAt,
+                healthScore = detail.report.overallIndicativeScore,
+                headlineVerdict = detail.report.headlineVerdict.ifBlank { detail.report.summary },
+                report = detail.report,
+                rawChatText = "",
+                contextNote = "",
+                duration = "",
+                actionChecks = emptyMap()
+            )
+            saveAnalysisLocally(rec)
+            synced++
+        }
+        synced
     }
 
     suspend fun fetchLenses(): List<RelationshipLens> {

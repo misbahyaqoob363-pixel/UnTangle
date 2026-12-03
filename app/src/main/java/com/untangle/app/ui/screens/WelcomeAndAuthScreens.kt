@@ -145,8 +145,11 @@ fun WelcomeScreen(
 @Composable
 fun AuthScreen(
     isDarkMode: Boolean,
+    isLoading: Boolean = false,
+    serverError: String? = null,
     onToggleTheme: () -> Unit,
-    onAuthSuccess: (name: String, email: String) -> Unit
+    onClearServerError: () -> Unit = {},
+    onAuthSubmit: (isSignUp: Boolean, name: String, email: String, password: String) -> Unit
 ) {
     val colors = TangleTheme.colors
     var isSignUp by remember { mutableStateOf(false) }
@@ -179,7 +182,7 @@ fun AuthScreen(
         }
         if (nameError == null && emailError == null && passwordError == null) {
             val resolvedName = if (isSignUp) name.trim() else email.substringBefore("@").replaceFirstChar { it.uppercase() }
-            onAuthSuccess(resolvedName, email.trim())
+            onAuthSubmit(isSignUp, resolvedName, email.trim(), password)
         }
     }
 
@@ -252,6 +255,7 @@ fun AuthScreen(
                         .clickable {
                             isSignUp = tabSignUp
                             nameError = null; emailError = null; passwordError = null
+                            onClearServerError()
                         }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center
@@ -324,10 +328,26 @@ fun AuthScreen(
                 )
             }
 
+            if (!serverError.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = serverError,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.danger
+                )
+            }
+
             Spacer(modifier = Modifier.height(14.dp))
 
             BrutalButton(
-                text = if (isSignUp) "Create Account →" else "Sign In →",
+                text = when {
+                    isLoading && isSignUp -> "Creating Account..."
+                    isLoading -> "Signing In..."
+                    isSignUp -> "Create Account →"
+                    else -> "Sign In →"
+                },
+                enabled = !isLoading,
                 onClick = ::submit,
                 containerColor = colors.purple,
                 contentColor = Color.White

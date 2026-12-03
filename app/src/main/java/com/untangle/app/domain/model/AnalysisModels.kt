@@ -378,5 +378,10 @@ data class AdvisorChatMessage(
 data class UserAccount(
     val name: String,
     val email: String,
-    val role: String = "UnTangle Member"
+    val role: String = "UnTangle Member",
+    val bio: String = "Decoding chat patterns & spotting mixed signals.",
+    val userChar: String = "sparky",
+    val themChar: String = "boba",
+    val localFirstProcessing: Boolean = true,
+    val autoAnonymizeNames: Boolean = false
 )
