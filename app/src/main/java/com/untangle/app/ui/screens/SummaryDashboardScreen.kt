@@ -271,7 +271,8 @@ fun SummaryDashboardScreen(
                         BrutalPill(
                             text = "“${ins.evidenceQuote.take(90)}”",
                             backgroundColor = colors.pastelYellow,
-                            contentColor = Color(0xFF0F0E17)
+                            contentColor = colors.textPrimary,
+                            maxLines = 2
                         )
                     }
                 }

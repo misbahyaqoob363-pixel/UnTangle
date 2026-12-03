@@ -82,7 +82,7 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         BrutalPill(
-                            text = "🕵️‍♀️ DROP THE RECEIPTS",
+                            text = "🕵️‍♀️ DROP THE CHAT",
                             backgroundColor = colors.yellow,
                             tiltDegrees = -2f
                         )
@@ -158,7 +158,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.Share,
                             contentDescription = null,
-                            tint = Color(0xFF0F0E17)
+                            tint = if (colors.isDark) colors.mint else Color(0xFF0F0E17)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -267,7 +267,7 @@ fun HomeScreen(
                             contentDescription = "Delete analysis",
                             onClick = { onDeleteSavedAnalysis(record.id) },
                             backgroundColor = colors.pastelPink,
-                            tint = Color(0xFF0F0E17),
+                            tint = if (colors.isDark) colors.danger else Color(0xFF0F0E17),
                             size = 36.dp
                         )
                     }

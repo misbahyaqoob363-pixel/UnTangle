@@ -47,7 +47,7 @@ fun LiveAnalysisProgressScreen(
     val colors = TangleTheme.colors
     val steps = listOf(
         "Reading Chats",
-        "Verifying Receipts",
+        "Detecting Patterns",
         "Synthesizing Insights"
     )
 
@@ -62,7 +62,7 @@ fun LiveAnalysisProgressScreen(
         BrutalPill(
             text = if (errorMessage == null) "LIVE INVESTIGATION" else "CONNECTION CHECK",
             backgroundColor = if (errorMessage == null) colors.mint else colors.pastelPink,
-            contentColor = Color(0xFF0F0E17)
+            contentColor = if (errorMessage == null) Color(0xFF0F0E17) else colors.textPrimary
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -124,7 +124,11 @@ fun LiveAnalysisProgressScreen(
                             Text(
                                 text = if (done) "✓" else "${idx + 1}",
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (done || active) Color.White else colors.textPrimary
+                                color = when {
+                                    done -> Color(0xFF0F0E17)
+                                    active -> if (colors.isDark) Color(0xFF0F0E17) else Color.White
+                                    else -> colors.textPrimary
+                                }
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))

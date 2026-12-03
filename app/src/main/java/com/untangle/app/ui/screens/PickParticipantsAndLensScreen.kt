@@ -315,7 +315,7 @@ fun PickParticipantsAndLensScreen(
                                     isB -> colors.purple
                                     else -> colors.surfaceElevated
                                 },
-                                contentColor = if (isA || isB) Color.White else colors.textPrimary,
+                                contentColor = if (isA || isB) (if (colors.isDark) Color(0xFF0F0E17) else Color.White) else colors.textPrimary,
                                 onClick = {
                                     if (!isA) onSelectPersonA(p) else onSelectPersonB(p)
                                 }

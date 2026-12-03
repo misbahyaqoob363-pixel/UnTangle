@@ -297,6 +297,7 @@ private fun ToneFindingCard(finding: ToneIntentFinding) {
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
+        val quoteLabelCol = if (colors.isDark) colors.yellow else Color(0xFF7A5600)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -308,21 +309,22 @@ private fun ToneFindingCard(finding: ToneIntentFinding) {
             Text(
                 text = "VERBATIM QUOTE${if (finding.messageIndex > 0) " • #${finding.messageIndex}" else ""}",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF0F0E17)
+                fontWeight = FontWeight.ExtraBold,
+                color = quoteLabelCol
             )
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = "“${finding.quote}”",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF0F0E17)
+                color = colors.textPrimary
             )
             if (finding.translation.isNotBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Translation: ${finding.translation}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFF3E3C4E)
+                    color = colors.textSecondary
                 )
             }
         }

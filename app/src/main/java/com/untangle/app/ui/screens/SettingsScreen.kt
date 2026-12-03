@@ -311,7 +311,7 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Tap any report below to open its full Dashboard, Flags, Receipts, and AI Advisor chat.",
+                            text = "Tap any report below to open its Summary, Flags, Compare, Plan, and AI Advisor.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
@@ -351,12 +351,12 @@ fun SettingsScreen(
                                 BrutalPill(
                                     text = "${lens.emoji} ${lens.shortLabel}",
                                     backgroundColor = colors.pastelYellow,
-                                    contentColor = Color(0xFF0F0E17)
+                                    contentColor = colors.textPrimary
                                 )
                                 BrutalPill(
                                     text = "${rec.healthScore}/100",
                                     backgroundColor = if (rec.healthScore >= 70) colors.pastelMint else colors.pastelPink,
-                                    contentColor = Color(0xFF0F0E17)
+                                    contentColor = colors.textPrimary
                                 )
                             }
                             Spacer(Modifier.height(8.dp))
@@ -710,7 +710,7 @@ private fun SettingsMenuRow(
                 .border(2.dp, colors.border, RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = Color(0xFF0F0E17), modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

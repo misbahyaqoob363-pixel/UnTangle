@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -43,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.untangle.app.data.repository.SavedAnalysisRecord
 import com.untangle.app.domain.model.AdvisorChatMessage
@@ -108,7 +112,7 @@ fun AiAdvisorScreen(
     ) {
         // Header card
         BrutalCard(
-            backgroundColor = colors.pastelYellow,
+            backgroundColor = colors.pastelPurple,
             contentPadding = PaddingValues(12.dp)
         ) {
             Row(
@@ -121,7 +125,7 @@ fun AiAdvisorScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    ThemeMascot(role = MascotRole.ADVISOR, size = 50.dp)
+                    ThemeMascot(role = MascotRole.ADVISOR, size = 48.dp)
                     Column {
                         Text(
                             text = "AI Relationship Advisor",
@@ -131,7 +135,9 @@ fun AiAdvisorScreen(
                         Text(
                             text = "Grounded in ${activeRecord.personA} & ${activeRecord.personB}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = colors.textSecondary
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -140,6 +146,7 @@ fun AiAdvisorScreen(
                     contentDescription = "Clear thread",
                     onClick = onClearThread,
                     backgroundColor = colors.surface,
+                    tint = colors.textPrimary,
                     size = 36.dp
                 )
             }
@@ -155,7 +162,7 @@ fun AiAdvisorScreen(
                         BrutalPill(
                             text = "${rec.personA} & ${rec.personB}",
                             backgroundColor = if (selected) colors.purple else colors.surface,
-                            contentColor = if (selected) Color.White else colors.textPrimary,
+                            contentColor = if (selected) (if (colors.isDark) Color(0xFF0F0E17) else Color.White) else colors.textPrimary,
                             onClick = { onSelectAnalysis(rec) }
                         )
                     }
@@ -219,6 +226,10 @@ fun AiAdvisorScreen(
             } else {
                 items(messages, key = { it.id }) { msg ->
                     val isUser = msg.role == "user"
+                    val userInk = if (colors.isDark) Color(0xFF0F0E17) else Color.White
+                    val quoteLabelCol = if (colors.isDark) colors.yellow else Color(0xFF7A5600)
+                    val draftLabelCol = if (colors.isDark) colors.mint else Color(0xFF065F46)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
@@ -226,91 +237,96 @@ fun AiAdvisorScreen(
                         BrutalCard(
                             modifier = Modifier.fillMaxWidth(if (isUser) 0.84f else 0.94f),
                             backgroundColor = if (isUser) colors.purple else colors.surface,
-                            contentPadding = PaddingValues(12.dp)
+                            contentPadding = PaddingValues(13.dp)
                         ) {
                             Text(
                                 text = msg.text,
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = if (isUser) Color.White else colors.textPrimary
+                                color = if (isUser) userInk else colors.textPrimary
                             )
 
                             if (msg.evidence.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                         .background(colors.pastelYellow)
-                                        .border(1.5.dp, colors.border, RoundedCornerShape(10.dp))
-                                        .padding(8.dp)
+                                        .border(1.5.dp, colors.border, RoundedCornerShape(12.dp))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "CHAT RECEIPTS",
+                                        text = "QUOTED EVIDENCE",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF0F0E17)
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = quoteLabelCol
                                     )
                                     msg.evidence.forEach { ev ->
                                         Text(
                                             text = "${ev.speaker}: “${ev.quote}”",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFF0F0E17)
+                                            color = colors.textPrimary
                                         )
                                     }
                                 }
                             }
 
                             if (msg.suggestedDraft.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                         .background(colors.pastelMint)
-                                        .border(1.5.dp, colors.border, RoundedCornerShape(10.dp))
+                                        .border(1.5.dp, colors.border, RoundedCornerShape(12.dp))
                                         .clickable {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                             cm.setPrimaryClip(ClipData.newPlainText("Tactical Reply", msg.suggestedDraft))
                                             Toast.makeText(context, "Reply draft copied", Toast.LENGTH_SHORT).show()
                                         }
-                                        .padding(8.dp),
+                                        .padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "TACTICAL REPLY DRAFT (TAP TO COPY)",
+                                            text = "TACTICAL REPLY DRAFT · TAP TO COPY",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF0F0E17)
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = draftLabelCol
                                         )
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = msg.suggestedDraft,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF0F0E17)
+                                            color = colors.textPrimary
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     androidx.compose.material3.Icon(
                                         imageVector = Icons.Rounded.ContentCopy,
                                         contentDescription = "Copy draft",
-                                        tint = Color(0xFF0F0E17),
-                                        modifier = Modifier.size(16.dp)
+                                        tint = colors.textPrimary,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
 
                             if (msg.followUpQuestion.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
                                 BrutalPill(
-                                    text = msg.followUpQuestion,
+                                    text = "Ask next: ${msg.followUpQuestion}",
                                     backgroundColor = colors.yellow,
                                     contentColor = Color(0xFF0F0E17),
+                                    maxLines = 3,
                                     onClick = { onAskQuestion(msg.followUpQuestion) }
                                 )
                             }
                             if (msg.alternativeExplanations.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "Alternative perspective: ${msg.alternativeExplanations.first()}",
                                     style = MaterialTheme.typography.bodySmall,
@@ -334,9 +350,9 @@ fun AiAdvisorScreen(
                         ) {
                             ThemeMascot(role = MascotRole.ADVISOR, size = 38.dp, bounce = true)
                             Text(
-                                text = "Reading the receipts...",
+                                text = "Analyzing chat evidence...",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color(0xFF0F0E17)
+                                color = colors.textPrimary
                             )
                         }
                     }
@@ -345,6 +361,14 @@ fun AiAdvisorScreen(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+
+        val sendQuestion = {
+            val q = inputText.trim()
+            if (q.isNotEmpty() && !isTyping) {
+                inputText = ""
+                onAskQuestion(q)
+            }
+        }
 
         // Composer row
         Row(
@@ -356,20 +380,16 @@ fun AiAdvisorScreen(
                 value = inputText,
                 onValueChange = { inputText = it },
                 placeholder = "Ask anything about this chat...",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { sendQuestion() })
             )
             BrutalIconButton(
                 icon = Icons.AutoMirrored.Rounded.Send,
                 contentDescription = "Send question",
-                onClick = {
-                    val q = inputText.trim()
-                    if (q.isNotEmpty()) {
-                        inputText = ""
-                        onAskQuestion(q)
-                    }
-                },
+                onClick = sendQuestion,
                 backgroundColor = colors.purple,
-                tint = Color.White,
+                tint = if (colors.isDark) Color(0xFF0F0E17) else Color.White,
                 size = 46.dp
             )
         }

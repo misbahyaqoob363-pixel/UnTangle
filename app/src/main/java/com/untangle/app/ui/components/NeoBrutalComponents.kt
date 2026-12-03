@@ -182,6 +182,11 @@ fun BrutalButton(
     contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
 ) {
     val colors = TangleTheme.colors
+    val effectiveContentColor = if (colors.isDark && containerColor == colors.purple && contentColor == Color.White) {
+        Color(0xFF0F0E17)
+    } else {
+        contentColor
+    }
     val shape = RoundedCornerShape(cornerRadius)
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -216,7 +221,7 @@ fun BrutalButton(
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    tint = contentColor,
+                    tint = effectiveContentColor,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -224,7 +229,7 @@ fun BrutalButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
+                color = effectiveContentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -239,10 +244,11 @@ fun BrutalPill(
     backgroundColor: Color = TangleTheme.colors.yellow,
     contentColor: Color = Color(0xFF0F0E17),
     tiltDegrees: Float = 0f,
+    maxLines: Int = 1,
     onClick: (() -> Unit)? = null
 ) {
     val colors = TangleTheme.colors
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(if (maxLines > 1) 16.dp else 999.dp)
     Box(
         modifier = modifier
             .rotate(tiltDegrees)
@@ -260,13 +266,13 @@ fun BrutalPill(
                 .background(backgroundColor)
                 .border(2.dp, colors.border, shape)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .padding(horizontal = 12.dp, vertical = 5.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall,
                 color = contentColor,
-                maxLines = 1,
+                maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -633,7 +639,7 @@ fun TangleTopBar(
                     contentDescription = "Export PDF",
                     onClick = onExportPdf,
                     backgroundColor = colors.pastelMint,
-                    tint = Color(0xFF0F0E17)
+                    tint = if (isDarkMode) colors.mint else Color(0xFF0F0E17)
                 )
             }
             BrutalIconButton(

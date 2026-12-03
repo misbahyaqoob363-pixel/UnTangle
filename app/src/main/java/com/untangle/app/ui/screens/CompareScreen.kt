@@ -97,11 +97,20 @@ fun CompareScreen(record: SavedAnalysisRecord?) {
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                    BrutalPill(text = "You", backgroundColor = colors.purple, contentColor = Color.White)
+                    BrutalPill(
+                        text = "You",
+                        backgroundColor = colors.purple,
+                        contentColor = if (colors.isDark) Color(0xFF0F0E17) else Color.White
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     ParticipantBadgeAvatar(initials = record.personA, backgroundColor = colors.yellow, size = 62.dp)
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(record.personA, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                    Text(
+                        text = record.personA,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                        maxLines = 2
+                    )
                 }
 
                 Box(
@@ -116,11 +125,20 @@ fun CompareScreen(record: SavedAnalysisRecord?) {
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                    BrutalPill(text = "Them", backgroundColor = colors.pink, contentColor = Color.White)
+                    BrutalPill(
+                        text = "Them",
+                        backgroundColor = colors.pink,
+                        contentColor = if (colors.isDark) Color(0xFF0F0E17) else Color.White
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     ParticipantBadgeAvatar(initials = record.personB, backgroundColor = colors.pastelCyan, size = 62.dp)
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(record.personB, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                    Text(
+                        text = record.personB,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                        maxLines = 2
+                    )
                 }
             }
         }
