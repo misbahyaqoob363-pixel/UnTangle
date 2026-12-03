@@ -333,38 +333,47 @@ object LocalOfflineAnalyzer {
         val retrievedSummary = retrievedContextNotes.firstOrNull()
         val hasProtective = dedupEvidence.any { BehaviorTaxonomy.isProtectiveConcern(it.quote) }
         val hasMartyrNonApology = dedupEvidence.any { BehaviorTaxonomy.isDramaNonApology(it.quote) }
+        val leadQuote = dedupEvidence.firstOrNull()?.let { "\"${it.quote.take(80)}\" (${it.speaker})" }
+        val initDiff = "${personA} ${report.stats.initiationA.roundToInt()}% vs ${personB} ${report.stats.initiationB.roundToInt()}%"
 
         val direct = when {
-            hasProtective -> "Context check: the quoted urgency reflects protective wellbeing concern rather than controlling hostility. ${retrievedSummary ?: report.dynamics.pursueWithdrawDynamic}"
-            hasMartyrNonApology -> "The apology phrasing matches a conditional or dramatic farewell pattern ('if I ever hurt you / won't disturb again') rather than specific accountability. Compare this with concrete follow-through across the timeline."
-            "apolog" in qLower || "sorry" in qLower -> "$personA apologized ${report.stats.apologyCountA}x and $personB apologized ${report.stats.apologyCountB}x. ${retrievedSummary ?: "Check whether apologies name specific behavior or deflect responsibility."}"
-            "effort" in qLower || "initiat" in qLower || "balance" in qLower -> "$personA initiates ${report.stats.initiationA.roundToInt()}% of sessions (${report.stats.doubleTextA} double-texts, median ${report.stats.medianReplyDelayA.roundToInt()}m) vs $personB at ${report.stats.initiationB.roundToInt()}% (${report.stats.doubleTextB} double-texts, median ${report.stats.medianReplyDelayB.roundToInt()}m)."
-            "flag" in qLower || "red" in qLower || "manipul" in qLower || "toxic" in qLower -> retrievedSummary ?: report.headlineVerdict
-            else -> retrievedSummary ?: "For the ${report.lensUsed} lens (${report.overallIndicativeScore}/100): ${report.headlineVerdict}"
+            hasProtective -> "That message shows protective urgency for wellbeing rather than controlling hostility. ${retrievedSummary ?: report.dynamics.pursueWithdrawDynamic}"
+            hasMartyrNonApology -> "That line (${leadQuote ?: "conditional apology"}) is a martyr farewell / guilt-loaded non-apology, not clean accountability. Watch whether follow-through changes over the next few days instead of reacting to the drama."
+            "apolog" in qLower || "sorry" in qLower -> "$personA apologized ${report.stats.apologyCountA}x and $personB apologized ${report.stats.apologyCountB}x (${initDiff}). ${retrievedSummary ?: if (leadQuote != null) "Anchor quote: $leadQuote — look at whether actions match words afterwards." else "Notice whether apologies name the exact mistake or use 'if I hurt you' phrasing."}"
+            "effort" in qLower || "initiat" in qLower || "balance" in qLower -> "$personA initiates ${report.stats.initiationA.roundToInt()}% (${report.stats.doubleTextA} double-texts, median ${report.stats.medianReplyDelayA.roundToInt()}m) vs $personB at ${report.stats.initiationB.roundToInt()}% (${report.stats.doubleTextB} double-texts, median ${report.stats.medianReplyDelayB.roundToInt()}m)."
+            "reply" in qLower || "draft" in qLower || "respond" in qLower -> "Keep your reply short, calm, and anchored to one clear point instead of feeding back-and-forth drama (${initDiff}). ${retrievedSummary ?: report.headlineVerdict}"
+            "flag" in qLower || "red" in qLower || "manipul" in qLower || "toxic" in qLower -> (retrievedSummary ?: report.headlineVerdict) + (if (leadQuote != null) " Key evidence: $leadQuote." else "")
+            else -> "${report.headlineVerdict} (Initiation: $initDiff" + (if (leadQuote != null) "; cited: $leadQuote)" else ")")
         }
 
         val alternatives = buildList {
             retrievalBundle?.episodes?.mapNotNull { it.entity.alternativeExplanation.takeIf { alt -> alt.isNotBlank() } }
                 ?.distinct()?.take(2)?.forEach { add(it) }
             if (isEmpty()) {
-                add("Competing hypothesis: busy schedules, offline calls not visible in text logs, or temporary stress may explain isolated tone shifts.")
+                add("Competing hypothesis: busy schedules, offline voice calls not visible in text exports, or acute external stress may explain isolated blunt replies.")
             }
         }
 
         val understanding = buildString {
-            append(report.dynamics.pursueWithdrawDynamic.ifBlank { "Look for repeating initiation and response patterns rather than single messages." })
+            append(report.dynamics.pursueWithdrawDynamic.ifBlank { "Initiation stands at $initDiff across ${report.stats.totalMessages} messages." })
             if (dedupEvidence.isNotEmpty()) {
-                append(" Grounded in ${dedupEvidence.size} retrieved quote(s) from this conversation only.")
+                append(" Grounded in ${dedupEvidence.size} verbatim quote(s) from this chat.")
             }
+        }
+
+        val dynamicDraft = when {
+            report.stats.initiationA > 65.0 -> "I'll step back for today so there's no pressure — message me when you actually have time to talk calmly."
+            hasMartyrNonApology -> "We don't need dramatic goodbyes. If something bothered you, tell me the exact issue clearly."
+            else -> "Skip the 'whatever / fine' cycle — let's pick one time tonight to sort out the actual issue directly."
         }
 
         return AdvisorResponse(
             directResponse = direct,
             recommendation = report.actionPlan.together.firstOrNull()
-                ?: "Name the exact behavior and expected boundary calmly, then observe follow-through over 2 weeks.",
+                ?: "Stop reacting to short brush-offs or block threats; name the exact habit once and check follow-through over 14 days.",
             understanding = understanding,
-            suggestedDraft = "Hey — I want us to be clear and respectful with each other. When things get tense, let's stick to specifics instead of pulling away or throwing ultimatums.",
-            followUpQuestion = "When these moments happen in the chat, what shift do you notice over the next 24 hours?",
+            suggestedDraft = dynamicDraft,
+            followUpQuestion = "Which recent reply triggered the last silent gap or argument between $personA and $personB?",
             alternativeExplanations = alternatives,
             evidenceQuotes = dedupEvidence,
             retrievalUsed = retrievalBundle != null && (dedupEvidence.isNotEmpty() || retrievedContextNotes.isNotEmpty()),
@@ -414,17 +423,23 @@ object LocalOfflineAnalyzer {
         candidates: List<CandidateEvidence>
     ): List<String> {
         val steps = mutableListOf<String>()
-        if (candidates.any { it.flagId in listOf("B1", "B2", "B4") }) {
-            steps += "$name: Replace dramatic farewells or conditional 'if I ever hurt you' phrasing with specific ownership of the exact issue."
+        val topDrama = candidates.firstOrNull { it.severity == FlagSeverity.RED }
+        if (candidates.any { it.flagId in listOf("B1", "B2", "B4") } || topDrama != null) {
+            val sampleQuote = topDrama?.evidence?.quote?.take(48)?.let { " (like \"$it\")" }.orEmpty()
+            steps += "$name: Drop dramatic farewells / blame phrasing$sampleQuote — name what bothered you in 1 direct sentence instead."
         }
-        if (candidates.any { it.flagId in listOf("C3", "B6", "C4") }) {
-            steps += "$name: Acknowledge the other person's concern first instead of deflecting to past grievances or dismissing it."
+        if (candidates.any { it.flagId in listOf("C3", "B6", "C4", "A2") }) {
+            steps += "$name: Answer the concrete point being raised instead of brushing it off with 'hahaha / busy / whatever' or counter-blaming."
         }
         if (initiationPct >= 62.0 || doubleTexts >= 8) {
-            steps += "$name: Pause double-texting during silent gaps and wait for mutual initiation instead of chasing immediate reassurance."
+            steps += "$name: You initiate ${initiationPct.roundToInt()}% (${doubleTexts} double-texts) — send one clear text, stop chasing immediate replies, and wait for equal effort."
+        }
+        if (initiationPct <= 35.0) {
+            steps += "$name: Your initiation is ${initiationPct.roundToInt()}% — start a check-in without waiting for the other side to carry every thread."
         }
         if (steps.isEmpty()) {
-            steps += "$name: Keep stating expectations clearly and preserving calm boundaries during disagreements."
+            val sampleText = candidates.firstOrNull()?.evidence?.quote?.take(42)?.let { " around \"$it\"" }.orEmpty()
+            steps += "$name: Keep naming plans and limits upfront$sampleText so tension does not build into silent cold spells."
         }
         return steps.take(3)
     }
@@ -435,12 +450,17 @@ object LocalOfflineAnalyzer {
     ): List<String> {
         val out = mutableListOf<String>()
         if (forensics.conflictLoops.isNotEmpty()) {
-            out += "During arguments: stop threats to block or leave mid-conflict; call a 30-minute break with an exact return time."
+            out += "Rule during heated threads: ban 'goodbye / remove my number / block' threats — take a 30-minute break with an exact return time."
         }
         if (candidates.any { it.severity == FlagSeverity.WATCH }) {
-            out += "Notice dismissive 'ok / whatever / hahaha' brush-offs after serious topics and ask directly for a fuller reply when calmer."
+            out += "Stop brushing off serious questions with 'ok / whatever / hahaha'; say 'can't unpack this right now, let's talk at 8pm' instead."
         }
-        out += "Check whether apologetic words translate into changed behavior over a 14-day window."
+        val watchQuote = candidates.firstOrNull { it.severity != FlagSeverity.GREEN }?.evidence?.quote?.take(42)
+        out += if (watchQuote != null) {
+            "Test action over words for 14 days: track whether friction around moments like \"$watchQuote\" actually stops repeating."
+        } else {
+            "Test follow-through over 14 days: track who initiates plans and whether promises turn into completed actions."
+        }
         return out.distinct().take(3)
     }
 

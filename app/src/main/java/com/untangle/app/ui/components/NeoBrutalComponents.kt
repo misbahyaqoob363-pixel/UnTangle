@@ -659,7 +659,6 @@ enum class AnalysisTab(val label: String, val icon: ImageVector) {
     DASHBOARD("Summary", Icons.Rounded.Dashboard),
     FLAGS("Flags", Icons.Rounded.Flag),
     COMPARE("Compare", Icons.Rounded.Balance),
-    RECEIPTS("Receipts", Icons.AutoMirrored.Rounded.ReceiptLong),
     PLAN("Plan", Icons.Rounded.Checklist),
     ADVISOR("Advisor", Icons.Rounded.AutoAwesome)
 }
@@ -676,7 +675,6 @@ fun TangleBottomNav(
             AnalysisTab.DASHBOARD,
             AnalysisTab.FLAGS,
             AnalysisTab.COMPARE,
-            AnalysisTab.RECEIPTS,
             AnalysisTab.PLAN,
             AnalysisTab.ADVISOR
         )

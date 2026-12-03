@@ -1,5 +1,6 @@
 package com.untangle.app.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -53,6 +55,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -60,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.untangle.app.R
 import com.untangle.app.data.repository.SavedAnalysisRecord
 import com.untangle.app.domain.model.DefaultLenses
 import com.untangle.app.domain.model.UserAccount
@@ -67,25 +72,24 @@ import com.untangle.app.ui.components.BrutalButton
 import com.untangle.app.ui.components.BrutalCard
 import com.untangle.app.ui.components.BrutalInput
 import com.untangle.app.ui.components.BrutalPill
-import com.untangle.app.ui.components.MascotRole
-import com.untangle.app.ui.components.ThemeMascot
 import com.untangle.app.ui.theme.TangleTheme
 
 private enum class SettingsSubTab {
     MENU, MY_ANALYSES, EDIT_PROFILE, PRIVACY, ACCOUNT
 }
 
-private data class CharacterOption(val id: String, val name: String, val emoji: String)
+private data class CharacterOption(val id: String, val name: String, val drawableRes: Int?)
 
 private val CARTOON_CHARACTERS = listOf(
-    CharacterOption("sparky", "Sparky", "⚡"),
-    CharacterOption("boba", "Boba", "🧋"),
-    CharacterOption("mochi", "Mochi", "🍡"),
-    CharacterOption("nova", "Nova", "🌟"),
-    CharacterOption("peach", "Peach", "🍑"),
-    CharacterOption("kiwi", "Kiwi", "🥝"),
-    CharacterOption("sunny", "Sunny", "🌞"),
-    CharacterOption("coco", "Coco", "🥥")
+    CharacterOption("none", "Initials", null),
+    CharacterOption("sparky", "Heart", R.drawable.mascot_light_happy),
+    CharacterOption("nova", "Star", R.drawable.mascot_dark_happy),
+    CharacterOption("mochi", "Advisor", R.drawable.mascot_light_advisor),
+    CharacterOption("boba", "Detective", R.drawable.mascot_dark_magnifier),
+    CharacterOption("sunny", "Duo", R.drawable.mascot_duo),
+    CharacterOption("coco", "Thinker", R.drawable.mascot_light_thinking),
+    CharacterOption("kiwi", "Sage", R.drawable.mascot_dark_advisor),
+    CharacterOption("peach", "Warm", R.drawable.mascot_light_welcome)
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -134,7 +138,8 @@ fun SettingsScreen(
     var showSignOutConfirm by remember { mutableStateOf(false) }
     var showDeleteAccountConfirm by remember { mutableStateOf(false) }
 
-    val activeCharEmoji = CARTOON_CHARACTERS.firstOrNull { it.id == user.userChar }?.emoji ?: "⚡"
+    val activeCharOption = CARTOON_CHARACTERS.firstOrNull { it.id == user.userChar }
+    val userInitial = user.name.trim().take(2).uppercase().ifBlank { "U" }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -180,21 +185,29 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                                    .background(if (activeCharOption?.drawableRes != null) colors.surface else colors.yellow)
+                                    .border(2.5.dp, colors.border, CircleShape),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(64.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(colors.yellow)
-                                        .border(2.5.dp, colors.border, RoundedCornerShape(18.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(text = activeCharEmoji, fontSize = 32.sp)
+                                if (activeCharOption?.drawableRes != null) {
+                                    Image(
+                                        painter = painterResource(id = activeCharOption.drawableRes),
+                                        contentDescription = activeCharOption.name,
+                                        modifier = Modifier.fillMaxSize().padding(6.dp),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                } else {
+                                    Text(
+                                        text = userInitial,
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF0F0E17)
+                                    )
                                 }
-                                ThemeMascot(role = MascotRole.HAPPY, size = 68.dp)
                             }
                             Spacer(Modifier.height(10.dp))
                             Text(
@@ -720,17 +733,59 @@ private fun CharacterPickerRow(
 ) {
     val colors = TangleTheme.colors
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         CARTOON_CHARACTERS.forEach { c ->
-            val selected = selectedId == c.id
-            BrutalPill(
-                text = "${c.emoji} ${c.name}",
-                backgroundColor = if (selected) colors.yellow else colors.surfaceElevated,
-                contentColor = if (selected) Color(0xFF0F0E17) else colors.textPrimary,
-                onClick = { onSelect(c.id) }
-            )
+            val selected = selectedId == c.id || (selectedId.isBlank() && c.id == "none")
+            Column(
+                modifier = Modifier
+                    .width(66.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) colors.yellow else colors.surfaceElevated)
+                    .border(
+                        width = if (selected) 2.5.dp else 1.5.dp,
+                        color = if (selected) colors.border else colors.border.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .clickable { onSelect(c.id) }
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(colors.surface)
+                        .border(1.5.dp, colors.border, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (c.drawableRes != null) {
+                        Image(
+                            painter = painterResource(id = c.drawableRes),
+                            contentDescription = c.name,
+                            modifier = Modifier.fillMaxSize().padding(3.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        Text(
+                            text = "AA",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = colors.textPrimary
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = c.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                    color = if (selected) Color(0xFF0F0E17) else colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

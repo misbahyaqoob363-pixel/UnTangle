@@ -128,15 +128,15 @@ object PdfReportGenerator {
             }
         }
 
-        // 6. Behavioral Flags (100% parity with Flags screen, zero truncation)
-        val (greenFlags, watchFlags, redFlags) = BehaviorTaxonomy.extractFlags(report)
-        state.drawSectionHeading("4. Behavioral Flags & Patterns")
+        // 6. Behavioral Flags (Top 3 Main Flags per Category)
+        val (greenFlags, watchFlags, redFlags) = BehaviorTaxonomy.extractTopFlags(report, perCategoryLimit = 3)
+        state.drawSectionHeading("4. Top Behavioral Flags & Patterns")
         state.drawFlagGroup("Green Flags (${greenFlags.size})", greenFlags, MINT, MINT_BG)
         state.drawFlagGroup("Watch Out (${watchFlags.size})", watchFlags, WARN, WARN_BG)
         state.drawFlagGroup("Red Flags (${redFlags.size})", redFlags, RED, RED_BG)
 
-        // 7. Context-Aware Tone & Intent Findings (100% parity with Flags & Tone Findings screen)
-        val toneFindings = BehaviorTaxonomy.extractToneAndIntentFindings(report)
+        // 7. Context-Aware Tone & Intent Findings
+        val toneFindings = BehaviorTaxonomy.extractToneAndIntentFindings(report).take(3)
         state.drawSectionHeading("5. Context-Aware Tone & Intent Findings (${toneFindings.size})")
         if (toneFindings.isEmpty()) {
             state.drawMutedParagraph("No contested tone or intent citations extracted for this conversation.")

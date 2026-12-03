@@ -185,7 +185,6 @@ private fun UnTangleRootApp(viewModel: MainViewModel) {
         ScreenRoute.DASHBOARD.route,
         ScreenRoute.FLAGS.route,
         ScreenRoute.COMPARE.route,
-        ScreenRoute.RECEIPTS.route,
         ScreenRoute.PLAN.route
     )
 
@@ -193,7 +192,6 @@ private fun UnTangleRootApp(viewModel: MainViewModel) {
         ScreenRoute.DASHBOARD.route -> AnalysisTab.DASHBOARD
         ScreenRoute.FLAGS.route -> AnalysisTab.FLAGS
         ScreenRoute.COMPARE.route -> AnalysisTab.COMPARE
-        ScreenRoute.RECEIPTS.route -> AnalysisTab.RECEIPTS
         ScreenRoute.PLAN.route -> AnalysisTab.PLAN
         ScreenRoute.ADVISOR.route -> AnalysisTab.ADVISOR
         else -> AnalysisTab.HOME
@@ -205,7 +203,6 @@ private fun UnTangleRootApp(viewModel: MainViewModel) {
         ScreenRoute.DASHBOARD.route -> "Summary Dashboard"
         ScreenRoute.FLAGS.route -> "Flags & Tone Findings"
         ScreenRoute.COMPARE.route -> "You vs Them"
-        ScreenRoute.RECEIPTS.route -> "Message Receipts"
         ScreenRoute.PLAN.route -> "Action Plan"
         ScreenRoute.ADVISOR.route -> "AI Advisor"
         ScreenRoute.SETTINGS.route -> "Settings"
@@ -337,10 +334,6 @@ private fun UnTangleRootApp(viewModel: MainViewModel) {
                         CompareScreen(record = activeAnalysis)
                     }
 
-                    composable(ScreenRoute.RECEIPTS.route) {
-                        MessageReceiptsScreen(record = activeAnalysis)
-                    }
-
                     composable(ScreenRoute.PLAN.route) {
                         ActionPlanScreen(
                             record = activeAnalysis,
@@ -403,7 +396,6 @@ private fun UnTangleRootApp(viewModel: MainViewModel) {
                             AnalysisTab.DASHBOARD -> ScreenRoute.DASHBOARD.route
                             AnalysisTab.FLAGS -> ScreenRoute.FLAGS.route
                             AnalysisTab.COMPARE -> ScreenRoute.COMPARE.route
-                            AnalysisTab.RECEIPTS -> ScreenRoute.RECEIPTS.route
                             AnalysisTab.PLAN -> ScreenRoute.PLAN.route
                             AnalysisTab.ADVISOR -> ScreenRoute.ADVISOR.route
                         }

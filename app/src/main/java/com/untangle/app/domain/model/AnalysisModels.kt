@@ -380,8 +380,8 @@ data class UserAccount(
     val email: String,
     val role: String = "UnTangle Member",
     val bio: String = "Decoding chat patterns & spotting mixed signals.",
-    val userChar: String = "sparky",
-    val themChar: String = "boba",
+    val userChar: String = "none",
+    val themChar: String = "none",
     val localFirstProcessing: Boolean = true,
     val autoAnonymizeNames: Boolean = false
 )

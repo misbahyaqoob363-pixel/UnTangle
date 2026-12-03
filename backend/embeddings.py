@@ -26,7 +26,7 @@ from db import BaseVectorStore, DimensionMismatchError, get_vector_store
 DEFAULT_EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
 DEFAULT_EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "768"))
 DEFAULT_EMBEDDING_VERSION = os.getenv("EMBEDDING_VERSION", "v1")
-DEFAULT_BATCH_SIZE = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
+DEFAULT_BATCH_SIZE = int(os.getenv("EMBEDDING_BATCH_SIZE", "100"))
 MAX_INPUT_CHARS = 6000  # Safely under 2,048 token limit for multilingual chat text
 
 
@@ -53,8 +53,8 @@ class EmbeddingConfig:
     dimension: int = DEFAULT_EMBEDDING_DIM
     embedding_version: str = DEFAULT_EMBEDDING_VERSION
     batch_size: int = DEFAULT_BATCH_SIZE
-    max_retries: int = 4
-    base_backoff_sec: float = 1.0
+    max_retries: int = 3
+    base_backoff_sec: float = 0.5
 
 
 class GeminiEmbeddingService:

@@ -1039,6 +1039,70 @@ object BehaviorTaxonomy {
         return Triple(green, watch, red)
     }
 
+    /**
+     * Ranks all candidate behaviors across the full conversation by impact
+     * (Priority P0>P1>P2>P3>P4/HEALTHY, verbatim quote grounding, acute drama severity,
+     * and confidence) and selects the top [perCategoryLimit] main flags per category.
+     */
+    fun extractTopFlags(
+        report: Report,
+        perCategoryLimit: Int = 3
+    ): Triple<List<BehaviorFlagItem>, List<BehaviorFlagItem>, List<BehaviorFlagItem>> {
+        val (green, watch, red) = extractFlags(report)
+
+        fun priorityScore(priority: String): Double = when (priority.uppercase(Locale.ROOT)) {
+            "P0" -> 50.0
+            "P1" -> 42.0
+            "P2" -> 34.0
+            "P3" -> 26.0
+            "P4" -> 18.0
+            "HEALTHY" -> 28.0
+            else -> 20.0
+        }
+
+        fun importanceScore(item: BehaviorFlagItem): Double {
+            var score = priorityScore(item.priority)
+            if (item.receiptQuote.isNotBlank()) score += 20.0
+            if (item.speaker.startsWith("Episode ")) score -= 8.0
+            val textBlob = "${item.title} ${item.description} ${item.receiptQuote}"
+            if (RED_PATTERN.containsMatchIn(textBlob)) score += 12.0
+            if (DRAMA_NON_APOLOGY_REGEX.containsMatchIn(textBlob)) score += 14.0
+            if ("repeated" in item.description.lowercase(Locale.ROOT) ||
+                "recurring" in item.description.lowercase(Locale.ROOT) ||
+                "pervasive" in item.description.lowercase(Locale.ROOT)
+            ) {
+                score += 7.0
+            }
+            score += (item.confidence.coerceIn(0.0, 1.0) * 12.0)
+            return score
+        }
+
+        fun selectTop(items: List<BehaviorFlagItem>): List<BehaviorFlagItem> {
+            val picked = mutableListOf<BehaviorFlagItem>()
+            val seenTitles = mutableSetOf<String>()
+            val seenQuotes = mutableSetOf<String>()
+
+            items.sortedByDescending { importanceScore(it) }.forEach { item ->
+                if (picked.size >= perCategoryLimit) return@forEach
+                val normTitle = "${item.speaker.lowercase(Locale.ROOT).removePrefix("episode ")}|${
+                    item.title.lowercase(Locale.ROOT).trim()
+                }"
+                val normQuote = item.receiptQuote.trim().lowercase(Locale.ROOT).take(45)
+                if (normQuote.isNotBlank() && !seenQuotes.add(normQuote)) return@forEach
+                // Avoid near-duplicate title for the same person unless no quote conflict and we have spare slots
+                val titleKey = item.title.lowercase(Locale.ROOT).trim()
+                if (!seenTitles.add(normTitle)) return@forEach
+                if (picked.any { it.title.equals(titleKey, ignoreCase = true) } && picked.size >= perCategoryLimit - 1) {
+                    return@forEach
+                }
+                picked.add(item)
+            }
+            return picked
+        }
+
+        return Triple(selectTop(green), selectTop(watch), selectTop(red))
+    }
+
     fun extractToneAndIntentFindings(report: Report): List<ToneIntentFinding> {
         val findings = mutableListOf<ToneIntentFinding>()
         val seenQuotes = mutableSetOf<String>()

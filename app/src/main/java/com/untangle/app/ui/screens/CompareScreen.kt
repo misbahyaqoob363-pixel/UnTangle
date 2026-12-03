@@ -28,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.untangle.app.data.repository.SavedAnalysisRecord
-import com.untangle.app.domain.parser.ChatMetrics
 import com.untangle.app.ui.components.BrutalCard
 import com.untangle.app.ui.components.BrutalPill
 import com.untangle.app.ui.components.MascotRole
@@ -184,40 +183,5 @@ fun CompareScreen(record: SavedAnalysisRecord?) {
                 }
             }
         }
-
-        // Detailed deterministic latency & messaging stats
-        item {
-            BrutalCard(backgroundColor = colors.pastelYellow) {
-                Text(
-                    text = "Pacing & Engagement Breakdown",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                StatPairRow("Median Reply Latency", ChatMetrics.formatDelayMinutes(stats.medianReplyDelayA), ChatMetrics.formatDelayMinutes(stats.medianReplyDelayB))
-                StatPairRow("Avg Reply Delay", ChatMetrics.formatDelayMinutes(stats.avgReplyDelayA), ChatMetrics.formatDelayMinutes(stats.avgReplyDelayB))
-                StatPairRow("Double Texts (<=10m)", "${stats.doubleTextA}", "${stats.doubleTextB}")
-                StatPairRow("Unanswered Rate (12h+)", "${stats.unansweredRateA}%", "${stats.unansweredRateB}%")
-                StatPairRow("Questions Asked", "${stats.questionCountA}", "${stats.questionCountB}")
-                StatPairRow("Apologies / Repair", "${stats.apologyCountA}", "${stats.apologyCountB}")
-                StatPairRow("Late-Night Msgs", "${stats.lateNightA}%", "${stats.lateNightB}%")
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatPairRow(label: String, aVal: String, bVal: String) {
-    val colors = TangleTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(30.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1.4f))
-        Text(text = aVal, style = MaterialTheme.typography.titleMedium, color = colors.purple, modifier = Modifier.weight(0.8f))
-        Text(text = bVal, style = MaterialTheme.typography.titleMedium, color = colors.pink, modifier = Modifier.weight(0.8f))
     }
 }

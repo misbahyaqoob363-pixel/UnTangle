@@ -56,135 +56,78 @@ fun FlagsAndToneScreen(
         return
     }
 
-    val (greenFlags, watchFlags, redFlags) = BehaviorTaxonomy.extractFlags(record.report)
-    val toneFindings = BehaviorTaxonomy.extractToneAndIntentFindings(record.report)
+    val (greenFlags, watchFlags, redFlags) = BehaviorTaxonomy.extractTopFlags(record.report, perCategoryLimit = 3)
+    val toneFindings = BehaviorTaxonomy.extractToneAndIntentFindings(record.report).take(3)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Section: Green Flags
+        // Section: Green Flags (Top 3 Main)
         item {
             FlagSectionHeader(
-                title = "Green flags · ${greenFlags.size}",
-                subtitle = "Healthy & protective patterns",
+                title = "Top Green Flags · ${greenFlags.size}",
+                subtitle = "Strongest healthy & protective patterns",
                 mascotRole = MascotRole.HAPPY
             )
         }
         if (greenFlags.isEmpty()) {
-            item { EmptyFlagNotice("None observed in this conversation.") }
+            item { EmptyFlagNotice("None strongly observed in this conversation.") }
         } else {
             items(greenFlags) { flag ->
                 FlagCard(flag = flag)
             }
         }
 
-        // Section: Watch Out
+        // Section: Watch Out (Top 3 Main)
         item {
             Spacer(modifier = Modifier.height(4.dp))
             FlagSectionHeader(
-                title = "Watch out · ${watchFlags.size}",
-                subtitle = "Friction & patterns worth noticing",
+                title = "Top Watch Out · ${watchFlags.size}",
+                subtitle = "Main friction patterns across the chat",
                 mascotRole = MascotRole.WORRIED
             )
         }
         if (watchFlags.isEmpty()) {
-            item { EmptyFlagNotice("None observed in this conversation.") }
+            item { EmptyFlagNotice("None strongly observed in this conversation.") }
         } else {
             items(watchFlags) { flag ->
                 FlagCard(flag = flag)
             }
         }
 
-        // Section: Red Flags
+        // Section: Red Flags (Top 3 Main)
         item {
             Spacer(modifier = Modifier.height(4.dp))
             FlagSectionHeader(
-                title = "Red flags · ${redFlags.size}",
-                subtitle = "High-friction or coercive signals",
+                title = "Top Red Flags · ${redFlags.size}",
+                subtitle = "Highest-impact toxic or coercive signals",
                 mascotRole = MascotRole.THINKING
             )
         }
         if (redFlags.isEmpty()) {
-            item { EmptyFlagNotice("None observed in this conversation.") }
+            item { EmptyFlagNotice("None strongly observed in this conversation.") }
         } else {
             items(redFlags) { flag ->
                 FlagCard(flag = flag)
             }
         }
 
-        // Section: Dedicated Context-Aware Tone & Intent Findings (100% Parity with PDF)
-        item {
-            Spacer(modifier = Modifier.height(6.dp))
-            BrutalCard(backgroundColor = colors.pastelPurple) {
-                Text(
-                    text = "Context-Aware Tone & Intent Findings · ${toneFindings.size}",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Distinguishes protective scolding / tough-love care and mutual playful banter from genuine contempt or hostility.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
-                )
-            }
-        }
-
-        if (toneFindings.isEmpty()) {
+        // Section: Top Context-Aware Tone & Intent Findings
+        if (toneFindings.isNotEmpty()) {
             item {
-                EmptyFlagNotice("No contested tone or intent citations detected.")
+                Spacer(modifier = Modifier.height(6.dp))
+                BrutalCard(backgroundColor = colors.pastelPurple) {
+                    Text(
+                        text = "Key Tone & Intent Context · ${toneFindings.size}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary
+                    )
+                }
             }
-        } else {
             items(toneFindings) { finding ->
                 ToneFindingCard(finding = finding)
-            }
-        }
-
-        if (record.report.behavioralEpisodes.isNotEmpty()) {
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                FlagSectionHeader(
-                    title = "Validated Behavioral Episodes · ${record.report.behavioralEpisodes.size}",
-                    subtitle = "Multi-turn context clusters verified against timestamps and alternative explanations",
-                    mascotRole = MascotRole.THINKING
-                )
-            }
-            items(record.report.behavioralEpisodes) { ep ->
-                val isPos = ep.severity.equals("positive", true) || ep.severity.equals("none", true)
-                val bg = if (isPos) colors.pastelMint else if (ep.severity.equals("critical", true) || ep.severity.equals("high", true)) colors.pastelPink else colors.pastelYellow
-                BrutalCard(backgroundColor = bg) {
-                    Text(
-                        text = "${ep.episodeId} • ${BehaviorTaxonomy.humanizeLabel(ep.episodeType)} (${(ep.confidence * 100).toInt()}% conf)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = ep.summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textPrimary
-                    )
-                    val combinedTags = (ep.tones + ep.behaviors).distinct()
-                    if (combinedTags.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = combinedTags.joinToString(" • ") { BehaviorTaxonomy.humanizeLabel(it) },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.purple
-                        )
-                    }
-                    if (ep.alternativeExplanation.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Alternative: ${ep.alternativeExplanation}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
             }
         }
 

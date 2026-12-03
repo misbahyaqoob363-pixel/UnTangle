@@ -9,7 +9,6 @@ enum class ScreenRoute(val route: String) {
     DASHBOARD("dashboard"),
     FLAGS("flags"),
     COMPARE("compare"),
-    RECEIPTS("receipts"),
     PLAN("plan"),
     ADVISOR("advisor"),
     SETTINGS("settings")

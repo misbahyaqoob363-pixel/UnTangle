@@ -52,8 +52,8 @@ class UserPreferencesRepository @Inject constructor(
             email = prefs[KEY_USER_EMAIL] ?: "guest@untangle.app",
             role = prefs[KEY_USER_ROLE] ?: "UnTangle Member",
             bio = prefs[KEY_USER_BIO] ?: "Decoding chat patterns & spotting mixed signals.",
-            userChar = prefs[KEY_USER_CHAR] ?: "sparky",
-            themChar = prefs[KEY_THEM_CHAR] ?: "boba",
+            userChar = prefs[KEY_USER_CHAR] ?: "none",
+            themChar = prefs[KEY_THEM_CHAR] ?: "none",
             localFirstProcessing = prefs[KEY_LOCAL_FIRST] ?: true,
             autoAnonymizeNames = prefs[KEY_AUTO_ANONYMIZE] ?: false
         )
@@ -76,8 +76,8 @@ class UserPreferencesRepository @Inject constructor(
         email: String,
         bio: String = "Decoding chat patterns & spotting mixed signals.",
         role: String = "UnTangle Member",
-        userChar: String = "sparky",
-        themChar: String = "boba"
+        userChar: String = "none",
+        themChar: String = "none"
     ) {
         context.dataStore.edit {
             it[KEY_AUTHENTICATED] = true
@@ -86,8 +86,8 @@ class UserPreferencesRepository @Inject constructor(
             it[KEY_USER_EMAIL] = email.trim().lowercase().ifBlank { "guest@untangle.app" }
             it[KEY_USER_BIO] = bio.ifBlank { "Decoding chat patterns & spotting mixed signals." }
             it[KEY_USER_ROLE] = role.ifBlank { "UnTangle Member" }
-            it[KEY_USER_CHAR] = userChar.ifBlank { "sparky" }
-            it[KEY_THEM_CHAR] = themChar.ifBlank { "boba" }
+            it[KEY_USER_CHAR] = userChar.ifBlank { "none" }
+            it[KEY_THEM_CHAR] = themChar.ifBlank { "none" }
         }
     }
 
