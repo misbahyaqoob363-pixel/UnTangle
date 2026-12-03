@@ -168,11 +168,27 @@ class PostgresVectorStore(BaseVectorStore):
     backend_name = "neon_pgvector"
 
     def __init__(self, database_url: str, expected_dim: int = DEFAULT_EMBEDDING_DIM):
+        import psycopg
         from psycopg_pool import ConnectionPool
         from pgvector.psycopg import register_vector
 
         self.database_url = database_url
         self.expected_dim = expected_dim
+        self._schema_lock = threading.Lock()
+        self._schema_ready = False
+
+        # Bootstrap pgvector extension & schema BEFORE ConnectionPool calls register_vector(conn),
+        # otherwise fresh Neon databases fail with "vector type not found in the database".
+        with psycopg.connect(database_url, autocommit=True, connect_timeout=10) as boot_conn:
+            with boot_conn.cursor() as cur:
+                cur.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto;")
+                cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+                sql_file = MIGRATIONS_DIR / "001_pgvector_schema.sql"
+                sql = sql_file.read_text("utf-8")
+                if self.expected_dim != 768:
+                    sql = sql.replace("vector(768)", f"vector({self.expected_dim})")
+                cur.execute(sql)
+        self._schema_ready = True
 
         def _configure(conn):
             register_vector(conn)
@@ -180,12 +196,10 @@ class PostgresVectorStore(BaseVectorStore):
         self.pool = ConnectionPool(
             conninfo=database_url,
             min_size=1,
-            max_size=8,
+            max_size=6,
             configure=_configure,
             kwargs={"autocommit": True},
         )
-        self._schema_lock = threading.Lock()
-        self._schema_ready = False
 
     def ensure_schema(self) -> None:
         if self._schema_ready:
@@ -199,6 +213,8 @@ class PostgresVectorStore(BaseVectorStore):
                 sql = sql.replace("vector(768)", f"vector({self.expected_dim})")
             with self.pool.connection() as conn:
                 with conn.cursor() as cur:
+                    cur.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto;")
+                    cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
                     cur.execute(sql)
             self._schema_ready = True
 
@@ -1542,29 +1558,47 @@ class LocalSqliteVectorStore(BaseVectorStore):
 
 _STORE_INSTANCE: BaseVectorStore | None = None
 _STORE_LOCK = threading.Lock()
+_LAST_DB_ERROR: str = ""
+
+
+def _sanitize_database_url(raw: str) -> str:
+    val = (raw or "").strip()
+    if val.lower().startswith("psql "):
+        val = val[5:].strip()
+    if (val.startswith("'") and val.endswith("'")) or (val.startswith('"') and val.endswith('"')):
+        val = val[1:-1].strip()
+    return val
+
+
+def get_last_db_error() -> str:
+    return _LAST_DB_ERROR
 
 
 def get_vector_store(expected_dim: int = DEFAULT_EMBEDDING_DIM) -> BaseVectorStore:
     """Returns Neon pgvector store when DATABASE_URL is set, otherwise local SQLite fallback."""
-    global _STORE_INSTANCE
+    global _STORE_INSTANCE, _LAST_DB_ERROR
     with _STORE_LOCK:
         if _STORE_INSTANCE is not None:
             return _STORE_INSTANCE
-        db_url = os.getenv("DATABASE_URL", "").strip()
+        raw_url = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or os.getenv("NEON_DATABASE_URL") or ""
+        db_url = _sanitize_database_url(raw_url)
         if db_url:
             try:
                 store = PostgresVectorStore(db_url, expected_dim=expected_dim)
                 store.ensure_schema()
+                _LAST_DB_ERROR = ""
                 _STORE_INSTANCE = store
                 return store
             except Exception as e:
-                # Never leak connection string in logs
-                print(f"[DB] Neon pgvector unavailable ({type(e).__name__}); falling back to local vector store.")
+                safe_msg = re.sub(r"postgres(?:ql)?://[^\s'\"]+", "postgresql://***", f"{type(e).__name__}: {e}")
+                _LAST_DB_ERROR = safe_msg[:220]
+                print(f"[DB] Neon pgvector unavailable ({_LAST_DB_ERROR}); falling back to local vector store.")
         _STORE_INSTANCE = LocalSqliteVectorStore(expected_dim=expected_dim)
         return _STORE_INSTANCE
 
 
 def reset_vector_store_for_tests(store: BaseVectorStore | None = None) -> None:
-    global _STORE_INSTANCE
+    global _STORE_INSTANCE, _LAST_DB_ERROR
     with _STORE_LOCK:
         _STORE_INSTANCE = store
+        _LAST_DB_ERROR = ""

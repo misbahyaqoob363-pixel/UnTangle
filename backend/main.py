@@ -34,7 +34,7 @@ from pydantic import BaseModel
 import ai
 import advisor as advisor_svc
 import parser as P
-from db import get_vector_store
+from db import get_last_db_error, get_vector_store
 from lenses import LENSES
 from schemas import AdvisorRequest, AdvisorResponse
 
@@ -102,13 +102,16 @@ def root():
 @app.get("/api/health")
 def health():
     store = get_vector_store()
+    db_configured = bool(os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or os.getenv("NEON_DATABASE_URL"))
     return {
         "ok": True,
         "gemini_key_set": bool(os.getenv("GEMINI_API_KEY")),
+        "database_url_set": db_configured,
         "model": ai.MODEL,
         "embedding_model": os.getenv("EMBEDDING_MODEL", "gemini-embedding-001"),
         "embedding_dim": int(os.getenv("EMBEDDING_DIM", "768")),
         "vector_backend": store.backend_name,
+        "vector_error": get_last_db_error(),
         "supported_relationship_types": list(LENSES.keys()),
     }
 
