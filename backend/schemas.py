@@ -184,11 +184,101 @@ class LensInsightItem(BaseModel):
     evidence_quote: str = ""
 
 
+class CoverageInfo(BaseModel):
+    total_messages: int = 0
+    messages_analyzed_deeply: int = 0
+    batches_processed: int = 0
+    coverage_percent: float = 0.0
+    mode: str = "full_hybrid"
+    note: str = ""
+
+
+class RelationshipSnapshot(BaseModel):
+    overall_dynamic: str = ""
+    primary_pattern: str = ""
+    healthy_dynamic: str = ""
+    main_concern: str = ""
+    short_summary: str = ""
+    confidence_note: str = ""
+
+
+class HiddenBehaviorFinding(BaseModel):
+    title: str = ""
+    behavior_id: str = ""
+    speaker: str = ""
+    quote: str = ""
+    message_index: int = 0
+    timestamp: str = ""
+    explanation: str = ""
+    recurrence_count: int = 1
+    recurrence_label: str = "isolated"
+    severity: Literal["healthy", "low", "moderate", "high"] = "moderate"
+    confidence: Literal["uncertain", "low", "medium", "high"] = "medium"
+    surrounding_exchange: list[str] = Field(default_factory=list)
+    counter_evidence: list[str] = Field(default_factory=list)
+    related_indices: list[int] = Field(default_factory=list)
+
+
+class RecurringCycle(BaseModel):
+    cycle_id: str = ""
+    pattern_name: str = ""
+    steps: list[str] = Field(default_factory=list)
+    occurrences: int = 2
+    participants_involved: list[str] = Field(default_factory=list)
+    summary: str = ""
+    supporting_incident_ids: list[str] = Field(default_factory=list)
+    counter_evidence: str = ""
+
+
+class WordsVsActionsItem(BaseModel):
+    speaker: str = ""
+    status: Literal["contradicted", "mixed", "consistent", "inconclusive"] = "inconclusive"
+    claim_or_promise: str = ""
+    claim_quote: str = ""
+    claim_index: int = 0
+    claim_ts: str = ""
+    subsequent_behavior: str = ""
+    follow_up_quote: str = ""
+    follow_up_index: int = 0
+    repetition_count: int = 0
+    interpretation: str = ""
+
+
+class KeyMoment(BaseModel):
+    incident_id: str = ""
+    title: str = ""
+    incident_type: str = ""
+    participants: list[str] = Field(default_factory=list)
+    timestamp: str = ""
+    message_indices: list[int] = Field(default_factory=list)
+    supporting_quotes: list[str] = Field(default_factory=list)
+    surrounding_exchange: list[str] = Field(default_factory=list)
+    short_interpretation: str = ""
+    linked_patterns: list[str] = Field(default_factory=list)
+    counter_evidence: str = ""
+    severity: Literal["healthy", "low", "moderate", "high"] = "moderate"
+    confidence: Literal["uncertain", "low", "medium", "high"] = "medium"
+
+
+class CounterEvidenceSummary(BaseModel):
+    claims_challenged: list[str] = Field(default_factory=list)
+    healthy_counter_signals: list[str] = Field(default_factory=list)
+    uncertain_or_inconclusive: list[str] = Field(default_factory=list)
+    alternative_interpretations: list[str] = Field(default_factory=list)
+
+
+class RealityCheck(BaseModel):
+    whats_happening: str = ""
+    strongest_evidence: list[str] = Field(default_factory=list)
+    whats_uncertain: list[str] = Field(default_factory=list)
+    what_to_watch_next: list[str] = Field(default_factory=list)
+
+
 # -------------------------------------------------------------
-# MASTER REPORT SCHEMA (V2 with backwards-compatible V1 + RAG fields)
+# MASTER REPORT SCHEMA (V2 with 5-level intelligence + RAG fields)
 # -------------------------------------------------------------
 class Report(BaseModel):
-    schema_version: int = Field(default=2, description="2 for critical engine, 1 for legacy")
+    schema_version: int = Field(default=3, description="3 for 5-level deep conversation engine, 2 for critical engine")
     relationship_type: str = "other"
     lens_used: str = ""
     headline_verdict: str = Field(default="", description="2-3 plain, direct sentences summarizing overall dynamic")
@@ -204,6 +294,16 @@ class Report(BaseModel):
     limitations: str = Field(
         default="AI-generated indicative assessment, not a scientifically validated measurement or clinical diagnosis. Text chats cannot reveal voice tone, phone calls, in-person interactions, or uncaptured context."
     )
+
+    # New 5-level deep conversation intelligence fields (backwards-compatible defaults)
+    coverage_info: CoverageInfo = Field(default_factory=CoverageInfo)
+    relationship_snapshot: RelationshipSnapshot = Field(default_factory=RelationshipSnapshot)
+    hidden_behaviors: list[HiddenBehaviorFinding] = Field(default_factory=list)
+    recurring_cycles: list[RecurringCycle] = Field(default_factory=list)
+    words_vs_actions: list[WordsVsActionsItem] = Field(default_factory=list)
+    key_moments: list[KeyMoment] = Field(default_factory=list)
+    counter_evidence: CounterEvidenceSummary = Field(default_factory=CounterEvidenceSummary)
+    reality_check: RealityCheck = Field(default_factory=RealityCheck)
 
     # New semantic & episode intelligence metadata (backwards-compatible defaults)
     behavioral_episodes: list[BehavioralEpisode] = Field(default_factory=list)

@@ -1,9 +1,13 @@
 package com.untangle.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +24,10 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,12 +66,26 @@ fun FlagsAndToneScreen(
 
     val (greenFlags, watchFlags, redFlags) = BehaviorTaxonomy.extractTopFlags(record.report, perCategoryLimit = 3)
     val toneFindings = BehaviorTaxonomy.extractToneAndIntentFindings(record.report).take(3)
+    val hiddenList = record.report.hiddenBehaviors
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (hiddenList.isNotEmpty()) {
+            item {
+                FlagSectionHeader(
+                    title = "Hidden & Contextual Behaviours · ${hiddenList.size}",
+                    subtitle = "Disguised intent & counter-evidence (tap any card to inspect exchange)",
+                    mascotRole = MascotRole.THINKING
+                )
+            }
+            items(hiddenList) { hidden ->
+                HiddenBehaviorCard(item = hidden)
+            }
+        }
+
         // Section: Green Flags (Top 3 Main)
         item {
             FlagSectionHeader(
@@ -185,7 +207,11 @@ private fun FlagCard(flag: BehaviorFlagItem) {
         FlagSeverity.RED -> Triple("RED FLAG", colors.coral, Color.White)
     }
 
-    BrutalCard(backgroundColor = colors.surface) {
+    var expanded by remember { mutableStateOf(false) }
+    BrutalCard(
+        backgroundColor = colors.surface,
+        onClick = { expanded = !expanded }
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -221,7 +247,7 @@ private fun FlagCard(flag: BehaviorFlagItem) {
                     .padding(10.dp)
             ) {
                 Text(
-                    text = "VERIFIED RECEIPT",
+                    text = "QUOTED MESSAGE",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.textSecondary
                 )
@@ -233,6 +259,117 @@ private fun FlagCard(flag: BehaviorFlagItem) {
                     fontStyle = FontStyle.Italic,
                     color = colors.textPrimary
                 )
+            }
+        }
+        if (flag.innocentAlternative.isNotBlank() || flag.reasonBehindBehavior.isNotBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (expanded) "Hide context & alternative ↑" else "Inspect context & alternative ↓",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.purple
+            )
+            AnimatedVisibility(visible = expanded) {
+                Column(modifier = Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (flag.reasonBehindBehavior.isNotBlank()) {
+                        Text(
+                            text = "Context: ${flag.reasonBehindBehavior}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textPrimary
+                        )
+                    }
+                    if (flag.innocentAlternative.isNotBlank()) {
+                        Text(
+                            text = "Counter-reading: ${flag.innocentAlternative}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HiddenBehaviorCard(item: com.untangle.app.domain.model.HiddenBehaviorFinding) {
+    val colors = TangleTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+    val (sevBg, sevText) = when (item.severity.lowercase()) {
+        "healthy" -> colors.mint to Color(0xFF0F0E17)
+        "high" -> colors.coral to Color.White
+        else -> colors.yellow to Color(0xFF0F0E17)
+    }
+
+    BrutalCard(
+        backgroundColor = colors.surface,
+        onClick = { expanded = !expanded }
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            BrutalPill(text = item.speaker, backgroundColor = colors.pastelPurple, contentColor = colors.textPrimary)
+            BrutalPill(text = item.severity.uppercase(), backgroundColor = sevBg, contentColor = sevText)
+            BrutalPill(text = "Conf: ${item.confidence}", backgroundColor = colors.surfaceElevated, contentColor = colors.textPrimary)
+            if (item.recurrenceCount > 1) {
+                BrutalPill(text = "${item.recurrenceCount}x ${item.recurrenceLabel}", backgroundColor = colors.pastelCyan, contentColor = colors.textPrimary)
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(text = item.title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+        if (item.explanation.isNotBlank()) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(text = item.explanation, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+        }
+        if (item.quote.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.pastelYellow)
+                    .border(1.5.dp, colors.border, RoundedCornerShape(10.dp))
+                    .padding(9.dp)
+            ) {
+                Text(
+                    text = "“${item.quote}”",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = if (expanded) "Hide exchange & counter-evidence ↑" else "Inspect exchange & counter-evidence ↓",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.purple
+        )
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surfaceElevated)
+                    .border(1.5.dp, colors.border, RoundedCornerShape(10.dp))
+                    .padding(9.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (item.surroundingExchange.isNotEmpty()) {
+                    Text(text = "SURROUNDING EXCHANGE", style = MaterialTheme.typography.labelSmall, color = colors.purple)
+                    item.surroundingExchange.forEach { line ->
+                        Text(text = line, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
+                    }
+                }
+                if (item.counterEvidence.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(text = "COUNTER-EVIDENCE", style = MaterialTheme.typography.labelSmall, color = colors.mint)
+                    item.counterEvidence.forEach { ce ->
+                        Text(text = "• $ce", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                    }
+                }
             }
         }
     }

@@ -245,6 +245,104 @@ data class ForensicTimeline(
 )
 
 @Serializable
+data class CoverageInfo(
+    @SerialName("total_messages") val totalMessages: Int = 0,
+    @SerialName("messages_analyzed_deeply") val messagesAnalyzedDeeply: Int = 0,
+    @SerialName("batches_processed") val batchesProcessed: Int = 0,
+    @SerialName("coverage_percent") val coveragePercent: Double = 0.0,
+    val mode: String = "full_hybrid",
+    val note: String = ""
+)
+
+@Serializable
+data class RelationshipSnapshot(
+    @SerialName("overall_dynamic") val overallDynamic: String = "",
+    @SerialName("primary_pattern") val primaryPattern: String = "",
+    @SerialName("healthy_dynamic") val healthyDynamic: String = "",
+    @SerialName("main_concern") val mainConcern: String = "",
+    @SerialName("short_summary") val shortSummary: String = "",
+    @SerialName("confidence_note") val confidenceNote: String = ""
+)
+
+@Serializable
+data class HiddenBehaviorFinding(
+    val title: String = "",
+    @SerialName("behavior_id") val behaviorId: String = "",
+    val speaker: String = "",
+    val quote: String = "",
+    @SerialName("message_index") val messageIndex: Int = 0,
+    val timestamp: String = "",
+    val explanation: String = "",
+    @SerialName("recurrence_count") val recurrenceCount: Int = 1,
+    @SerialName("recurrence_label") val recurrenceLabel: String = "isolated",
+    val severity: String = "moderate",
+    val confidence: String = "medium",
+    @SerialName("surrounding_exchange") val surroundingExchange: List<String> = emptyList(),
+    @SerialName("counter_evidence") val counterEvidence: List<String> = emptyList(),
+    @SerialName("related_indices") val relatedIndices: List<Int> = emptyList()
+)
+
+@Serializable
+data class RecurringCycle(
+    @SerialName("cycle_id") val cycleId: String = "",
+    @SerialName("pattern_name") val patternName: String = "",
+    val steps: List<String> = emptyList(),
+    val occurrences: Int = 2,
+    @SerialName("participants_involved") val participantsInvolved: List<String> = emptyList(),
+    val summary: String = "",
+    @SerialName("supporting_incident_ids") val supportingIncidentIds: List<String> = emptyList(),
+    @SerialName("counter_evidence") val counterEvidence: String = ""
+)
+
+@Serializable
+data class WordsVsActionsItem(
+    val speaker: String = "",
+    val status: String = "inconclusive",
+    @SerialName("claim_or_promise") val claimOrPromise: String = "",
+    @SerialName("claim_quote") val claimQuote: String = "",
+    @SerialName("claim_index") val claimIndex: Int = 0,
+    @SerialName("claim_ts") val claimTs: String = "",
+    @SerialName("subsequent_behavior") val subsequentBehavior: String = "",
+    @SerialName("follow_up_quote") val followUpQuote: String = "",
+    @SerialName("follow_up_index") val followUpIndex: Int = 0,
+    @SerialName("repetition_count") val repetitionCount: Int = 0,
+    val interpretation: String = ""
+)
+
+@Serializable
+data class KeyMoment(
+    @SerialName("incident_id") val incidentId: String = "",
+    val title: String = "",
+    @SerialName("incident_type") val incidentType: String = "",
+    val participants: List<String> = emptyList(),
+    val timestamp: String = "",
+    @SerialName("message_indices") val messageIndices: List<Int> = emptyList(),
+    @SerialName("supporting_quotes") val supportingQuotes: List<String> = emptyList(),
+    @SerialName("surrounding_exchange") val surroundingExchange: List<String> = emptyList(),
+    @SerialName("short_interpretation") val shortInterpretation: String = "",
+    @SerialName("linked_patterns") val linkedPatterns: List<String> = emptyList(),
+    @SerialName("counter_evidence") val counterEvidence: String = "",
+    val severity: String = "moderate",
+    val confidence: String = "medium"
+)
+
+@Serializable
+data class CounterEvidenceSummary(
+    @SerialName("claims_challenged") val claimsChallenged: List<String> = emptyList(),
+    @SerialName("healthy_counter_signals") val healthyCounterSignals: List<String> = emptyList(),
+    @SerialName("uncertain_or_inconclusive") val uncertainOrInconclusive: List<String> = emptyList(),
+    @SerialName("alternative_interpretations") val alternativeInterpretations: List<String> = emptyList()
+)
+
+@Serializable
+data class RealityCheck(
+    @SerialName("whats_happening") val whatsHappening: String = "",
+    @SerialName("strongest_evidence") val strongestEvidence: List<String> = emptyList(),
+    @SerialName("whats_uncertain") val whatsUncertain: List<String> = emptyList(),
+    @SerialName("what_to_watch_next") val whatToWatchNext: List<String> = emptyList()
+)
+
+@Serializable
 data class Report(
     @SerialName("schema_version") val schemaVersion: Int = 2,
     @SerialName("relationship_type") val relationshipType: String = "other",
@@ -263,6 +361,14 @@ data class Report(
     val challenges: List<String> = emptyList(),
     @SerialName("overall_indicative_score") val overallIndicativeScore: Int = 70,
     @SerialName("lens_alignment") val lensAlignment: LensAlignmentNotice? = null,
+    @SerialName("coverage_info") val coverageInfo: CoverageInfo = CoverageInfo(),
+    @SerialName("relationship_snapshot") val relationshipSnapshot: RelationshipSnapshot = RelationshipSnapshot(),
+    @SerialName("hidden_behaviors") val hiddenBehaviors: List<HiddenBehaviorFinding> = emptyList(),
+    @SerialName("recurring_cycles") val recurringCycles: List<RecurringCycle> = emptyList(),
+    @SerialName("words_vs_actions") val wordsVsActions: List<WordsVsActionsItem> = emptyList(),
+    @SerialName("key_moments") val keyMoments: List<KeyMoment> = emptyList(),
+    @SerialName("counter_evidence") val counterEvidence: CounterEvidenceSummary = CounterEvidenceSummary(),
+    @SerialName("reality_check") val realityCheck: RealityCheck = RealityCheck(),
     @SerialName("behavioral_episodes") val behavioralEpisodes: List<BehavioralEpisode> = emptyList(),
     @SerialName("embedding_stats") val embeddingStats: EmbeddingStats? = null,
     val forensics: ForensicTimeline? = null,

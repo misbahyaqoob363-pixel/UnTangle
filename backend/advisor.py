@@ -136,6 +136,14 @@ def consult_advisor(
                     canonical_pool.append(
                         {"index": ev.message_index, "ts": ev.timestamp, "speaker": ev.speaker, "text": ev.quote}
                     )
+        for hb in report_obj.hidden_behaviors:
+            canonical_pool.append(
+                {"index": hb.message_index, "ts": hb.timestamp, "speaker": hb.speaker, "text": hb.quote}
+            )
+        for wva in report_obj.words_vs_actions:
+            canonical_pool.append({"index": wva.claim_index, "ts": wva.claim_ts, "speaker": wva.speaker, "text": wva.claim_quote})
+            if wva.follow_up_quote:
+                canonical_pool.append({"index": wva.follow_up_index, "ts": "", "speaker": wva.speaker, "text": wva.follow_up_quote})
 
     has_context = bool(aid) or report_obj is not None or bool(canonical_pool)
     use_retrieval = needs_chat_retrieval(req.question, has_context)
@@ -192,6 +200,47 @@ def consult_advisor(
         "lens": {"id": lens["id"], "label": lens["label"]},
         "deterministic_metrics": report_obj.stats.model_dump() if report_obj else {},
         "headline_verdict": report_obj.headline_verdict if report_obj else "",
+        "relationship_snapshot": report_obj.relationship_snapshot.model_dump() if report_obj else {},
+        "hidden_behaviors": [
+            {
+                "title": h.title,
+                "speaker": h.speaker,
+                "quote": h.quote,
+                "index": h.message_index,
+                "explanation": h.explanation,
+                "recurrence": f"{h.recurrence_count}x ({h.recurrence_label})",
+                "severity": h.severity,
+                "confidence": h.confidence,
+                "counter_evidence": h.counter_evidence[:2],
+            }
+            for h in (report_obj.hidden_behaviors[:5] if report_obj else [])
+        ],
+        "words_vs_actions": [
+            {
+                "speaker": w.speaker,
+                "status": w.status,
+                "claim": w.claim_quote,
+                "claim_index": w.claim_index,
+                "follow_up": w.follow_up_quote,
+                "follow_up_index": w.follow_up_index,
+                "interpretation": w.interpretation,
+            }
+            for w in (report_obj.words_vs_actions[:4] if report_obj else [])
+        ],
+        "recurring_cycles": [c.model_dump() for c in (report_obj.recurring_cycles[:3] if report_obj else [])],
+        "key_moments": [
+            {
+                "id": m.incident_id,
+                "title": m.title,
+                "ts": m.timestamp,
+                "quotes": m.supporting_quotes[:2],
+                "interpretation": m.short_interpretation,
+                "counter_evidence": m.counter_evidence,
+            }
+            for m in (report_obj.key_moments[:5] if report_obj else [])
+        ],
+        "counter_evidence": report_obj.counter_evidence.model_dump() if report_obj else {},
+        "reality_check": report_obj.reality_check.model_dump() if report_obj else {},
         "retrieved_messages": [
             {
                 "index": m["message_index"],

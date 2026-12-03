@@ -575,7 +575,7 @@ object BehaviorTaxonomy {
     )
 
     private val SELF_HARM_THREAT_PATTERN = Regex(
-        """\b(suicide|kill myself|end my life|mar jaun|khudkushi|zahar|goliyaan|hurt you|ruin you|expose you|make you pay|you['’]?ll regret)\b""",
+        """\b(suicide|kill myself|end my life|mar jaun|khudkushi|zahar|goliyaan|(?:i['’]?ll|going to|will) hurt you|ruin you|expose you|make you pay|you['’]?ll regret)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -657,19 +657,60 @@ object BehaviorTaxonomy {
             )
         }
 
-        // 2. Martyr / conditional dramatic farewell non-apology check (never rewarded as green)
+        // 2. Context-aware conditional / martyr apology check (never auto-penalize genuine apologies!)
         if (isDramaNonApology(text)) {
-            return MultiLabelClassification(
-                tones = listOf("passive_aggressive", "hurt", "apologetic"),
-                behaviors = listOf("guilt_induction", "deflection"),
-                flagIds = listOf("B2", "B4"),
-                primaryBehaviorId = "manip_guilt_tripping",
-                severity = FlagSeverity.RED,
-                confidence = 0.86,
-                reason = "Conditional or martyr farewell apology ('if I hurt you / won't disturb you again') shifts emotional burden without specific accountability.",
-                innocentAlternative = "Dramatic self-protective withdrawal after feeling misunderstood rather than calculated guilt induction.",
-                episodeType = "guilt_induction"
-            )
+            val hasGenuineOwnership = APOLOGY_REPAIR_PATTERN.containsMatchIn(text) || APOLOGY_REPAIR_PATTERN.containsMatchIn(nextText)
+            val hasBlameShift = BLAME_DEFLECTION_PATTERN.containsMatchIn("$text $nextText") ||
+                Regex("""\b(always the bad person|you keep making me|after everything|tumhari galti|overreact|ab nii disturb)\b""", RegexOption.IGNORE_CASE).containsMatchIn("$text $nextText")
+            if (hasGenuineOwnership && !hasBlameShift) {
+                return MultiLabelClassification(
+                    tones = listOf("apologetic", "supportive", "reassuring"),
+                    behaviors = listOf("accountability", "repair_attempts"),
+                    flagIds = listOf("H6", "H7"),
+                    primaryBehaviorId = "accountability_genuine_repair",
+                    severity = FlagSeverity.GREEN,
+                    confidence = 0.80,
+                    reason = "Conditional opening is paired with direct accountability or calm follow-up.",
+                    innocentAlternative = "Sincere remorse phrased cautiously.",
+                    episodeType = "repair_attempts"
+                )
+            }
+            if (hasBlameShift ||
+                "hurt" in prevText.lowercase(Locale.ROOT) ||
+                "goodbye" in "$text $nextText".lowercase(Locale.ROOT) ||
+                "ab nahi disturb" in text.lowercase(Locale.ROOT) ||
+                "always" in text.lowercase(Locale.ROOT)
+            ) {
+                return MultiLabelClassification(
+                    tones = listOf("passive_aggressive", "hurt", "apologetic"),
+                    behaviors = listOf("guilt_induction", "deflection"),
+                    flagIds = listOf("B2", "B4"),
+                    primaryBehaviorId = "manip_guilt_tripping",
+                    severity = FlagSeverity.RED,
+                    confidence = 0.84,
+                    reason = "Conditional or martyr apology shifts focus toward the speaker's distress or blames the recipient without accountability.",
+                    innocentAlternative = "Dramatic self-protective withdrawal after feeling misunderstood rather than calculated guilt induction.",
+                    episodeType = "guilt_induction"
+                )
+            }
+        }
+
+        // 2b. Humiliation disguised as humour vs mutual banter
+        if (Regex("""\b(just a joke|why are you so sensitive|mazak tha|majak tha|can'?t take a joke)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            val hurtSignal = Regex("""\b(hurt|stop|not funny|bura laga|demeaning|embarrass|upset|mean)\b""", RegexOption.IGNORE_CASE).containsMatchIn("$prevText $nextText")
+            if (hurtSignal || !BANTER_MARKERS.containsMatchIn(nextText)) {
+                return MultiLabelClassification(
+                    tones = listOf("dismissive", "contemptuous", "defensive"),
+                    behaviors = listOf("invalidation", "blame_shifting"),
+                    flagIds = listOf("F1", "B6"),
+                    primaryBehaviorId = "disrespect_contempt_insults",
+                    severity = FlagSeverity.RED,
+                    confidence = 0.82,
+                    reason = "Dismisses hurt caused by a biting remark by framing it as humour and calling the recipient 'too sensitive'.",
+                    innocentAlternative = "Clumsy teasing without realizing it landed as humiliation.",
+                    episodeType = "conflict_escalation"
+                )
+            }
         }
 
         // 3. Protective Concern Guardrail (must run BEFORE control/criticism flags)
@@ -829,9 +870,6 @@ object BehaviorTaxonomy {
         val raw = rawBehaviorId?.trim().orEmpty()
         if (isProtectiveConcern(quote, tone, reasonBehindBehavior)) {
             return PROTECTIVE_CONCERN_ID
-        }
-        if (isDramaNonApology(quote)) {
-            return "manip_guilt_tripping"
         }
         if (raw.uppercase(Locale.ROOT) in DOMAIN_FLAGS) {
             return raw.uppercase(Locale.ROOT)

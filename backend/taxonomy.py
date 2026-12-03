@@ -437,6 +437,72 @@ TAXONOMY = {
         ],
         "not_confused_with": "Conflict avoidance or suppressing legitimate needs just to keep artificial peace.",
     },
+    "manip_conditional_apology": {
+        "id": "manip_conditional_apology",
+        "category": "manipulation_patterns",
+        "label": "Conditional / Blame-Redirecting Apology",
+        "definition": "An apology that shifts blame, centers the speaker's own hurt, or deflects accountability when context shows lack of repair or repeated behavior.",
+        "signals": [
+            "'I'm sorry, I guess I'm always the bad person', 'Sorry if you felt hurt'",
+            "Dramatic farewells paired with victimhood without addressing the specific harm",
+        ],
+        "not_confused_with": "Genuine sincere apologies that own the specific mistake, respect boundaries, and are followed by improved behavior.",
+    },
+    "manip_humiliation_as_humor": {
+        "id": "manip_humiliation_as_humor",
+        "category": "disrespect_rudeness",
+        "label": "Humiliation Disguised as Humour",
+        "definition": "Making cutting, demeaning, or embarrassing remarks toward someone and dismissing their hurt as 'just a joke' or 'too sensitive'.",
+        "signals": [
+            "Insulting appearance, intelligence, or vulnerabilities followed by 'it was just a joke, why are you so sensitive?'",
+            "Target expresses discomfort while the speaker refuses to stop or acknowledge harm",
+        ],
+        "not_confused_with": "Mutually reciprocal teasing or harmless banter where both participants laugh and feel respected.",
+    },
+    "manip_care_as_pressure": {
+        "id": "manip_care_as_pressure",
+        "category": "manipulation_patterns",
+        "label": "Guilt Disguised as Care or Sacrifice",
+        "definition": "Framing blame-shifting, control, or emotional pressure as loving concern or selfless sacrifice ('after all I did', 'you keep making me act this way').",
+        "signals": [
+            "'I don't want to hurt you, but you keep making me act this way'",
+            "Using past sacrifices or hurt to push the other person out of a boundary",
+        ],
+        "not_confused_with": "Genuine protective care for someone's health, safety, or wellbeing that still respects their autonomy and boundaries.",
+    },
+    "manip_double_standards": {
+        "id": "manip_double_standards",
+        "category": "control_jealousy",
+        "label": "Double Standards in Expectations",
+        "definition": "Enforcing strict availability, tone, or behavioral rules on the other person while exempting oneself from the same standard.",
+        "signals": [
+            "Criticizing delayed replies from the other side after routinely ignoring their messages",
+            "Demanding transparency or calm tone while using hostility or secrecy oneself",
+        ],
+        "not_confused_with": "Explicitly agreed role differences or temporary asymmetric capacity during a communicated emergency.",
+    },
+    "healthy_space_communication": {
+        "id": "healthy_space_communication",
+        "category": "conflict_style",
+        "label": "Healthy Need for Space",
+        "definition": "Asking calmly for breathing room or time to focus, followed by constructive return and sustained respect.",
+        "signals": [
+            "'I'm overwhelmed right now, let's talk calmly tomorrow evening'",
+            "Taking a stated break without insults, threats, or punitive coldness, then following up",
+        ],
+        "not_confused_with": "Punitive silent treatment or vanishing mid-conflict without communication.",
+    },
+    "words_actions_contradiction": {
+        "id": "words_actions_contradiction",
+        "category": "loyalty_reliability",
+        "label": "Words vs Actions Contradiction",
+        "definition": "Repeated gap between stated apologies, promises, or care claims and subsequent actions in the conversation.",
+        "signals": [
+            "Promising change or apologizing, then repeating the exact behavior shortly after",
+            "Claiming deep care while repeatedly violating explicitly stated boundaries",
+        ],
+        "not_confused_with": "An isolated slip followed by genuine effort and noticeable long-term change.",
+    },
 }
 
 TRAIT_CATEGORIES = [
@@ -471,13 +537,79 @@ HUMILIATION_KEYWORDS = (
 DRAMA_NON_APOLOGY_RE = re.compile(
     r"(?:agr|agar|if)\b.{0,45}\b(?:hurt|mazrat|maaf|sorry|galti)"
     r"|(?:dil sy mazrat|dil se mazrat|maaf kr dena|maaf kar dena|khush raho|kbe disturb|kabhi tang|ab nahi bol|ab nii disturb)"
-    r"|sorry if you felt",
+    r"|sorry if you felt"
+    r"|i guess i'?m always the (?:bad person|villain|problem)",
     re.IGNORECASE,
 )
+
+GENUINE_OWNERSHIP_RE = re.compile(
+    r"\b(?:i was wrong|my mistake|my fault|meri galti|i shouldn'?t have|i see how that hurt|you'?re right|let me fix|won'?t do that again|took it too far)\b",
+    re.IGNORECASE,
+)
+
+BLAME_REVERSAL_OR_VICTIM_RE = re.compile(
+    r"\b(?:always the bad person|always my fault|you made me|you keep making me|after everything i|you'?re too sensitive|so sensitive|just a joke|majak tha|mazak tha|"
+    r"tumhari galti|sab tumhari galti|overreact|khud hi|meri koi galti|ab nii disturb|ab nahi bol)\b",
+    re.IGNORECASE,
+)
+
+BANTER_LAUGH_RE = re.compile(r"\b(?:haha+|lmao+|lol+|jk|just kidding)\b|[😂🤣😜😝]", re.IGNORECASE)
+DISTRESS_RESPONSE_RE = re.compile(r"\b(?:hurt|not funny|bura laga|stop|please don'?t|demeaning|embarrass|upset|mean|unfair)\b", re.IGNORECASE)
 
 
 def is_drama_non_apology(text: str) -> bool:
     return bool(DRAMA_NON_APOLOGY_RE.search(text or ""))
+
+
+def evaluate_apology_in_context(
+    quote: str,
+    *,
+    context_before: list[str] | None = None,
+    context_after: list[str] | None = None,
+    subsequent_improved: bool = False,
+    repeated_offense: bool = False,
+) -> tuple[str, str]:
+    """Evaluates whether an apology is genuine repair or conditional guilt-tripping from surrounding context.
+
+    Never automatically flags conditional/farewell phrasing as manipulation without checking
+    accountability, subsequent behavior, and blame/martyr signals.
+    Returns (classification_id, rationale).
+    """
+    q = quote or ""
+    after_blob = " ".join(context_after or [])
+    before_blob = " ".join(context_before or [])
+    has_ownership = bool(GENUINE_OWNERSHIP_RE.search(q)) or bool(GENUINE_OWNERSHIP_RE.search(after_blob))
+    has_blame_shift = bool(BLAME_REVERSAL_OR_VICTIM_RE.search(q))
+    has_conditional_phrasing = is_drama_non_apology(q)
+
+    # Genuine repair: clear ownership or genuine follow-through improvement without blame reversal
+    if (has_ownership or subsequent_improved) and not has_blame_shift and not repeated_offense:
+        return (
+            "accountability_genuine_repair",
+            "Shows specific accountability or improved follow-through in context rather than deflecting blame.",
+        )
+
+    # Conditional/martyr non-apology only when paired with blame reversal, repeated violation, or victim deflection
+    after_has_blame = bool(BLAME_REVERSAL_OR_VICTIM_RE.search(after_blob))
+    if (
+        has_blame_shift
+        or (has_conditional_phrasing and (repeated_offense or after_has_blame))
+        or (
+            has_conditional_phrasing
+            and not has_ownership
+            and not subsequent_improved
+            and ("hurt" in before_blob.lower() or "bura laga" in before_blob.lower() or "goodbye" in after_blob.lower() or "always" in q.lower())
+        )
+    ):
+        return (
+            "manip_conditional_apology",
+            "Conditional or self-pitying apology redirects focus toward the speaker's distress or repeats without accountability.",
+        )
+
+    return (
+        "accountability_genuine_repair",
+        "Context lacks repeated violation or clear blame reversal; treated fairly as a repair attempt unless contradicted later.",
+    )
 
 
 def is_protective_concern(
@@ -509,11 +641,29 @@ def normalize_behavior_id(
     quote: str,
     tone: str = "",
     reason_behind_behavior: str = "",
+    *,
+    context_before: list[str] | None = None,
+    context_after: list[str] | None = None,
+    subsequent_improved: bool = False,
+    repeated_offense: bool = False,
 ) -> str:
     if is_protective_concern(quote, tone, reason_behind_behavior, behavior_id):
-        return "support_protective_scolding"
-    if behavior_id == "accountability_genuine_repair" and is_drama_non_apology(quote):
-        return "manip_guilt_tripping"
+        # Verify it is not coercion/sacrifice leverage disguised as care
+        if not any(p in (quote or "").lower() for p in ("you keep making me", "after everything i", "if you loved me")):
+            return "support_protective_scolding"
+    if behavior_id in ("accountability_genuine_repair", "manip_conditional_apology"):
+        cls, _ = evaluate_apology_in_context(
+            quote,
+            context_before=context_before,
+            context_after=context_after,
+            subsequent_improved=subsequent_improved,
+            repeated_offense=repeated_offense,
+        )
+        return cls
+    if behavior_id == "manip_humiliation_as_humor":
+        after_blob = " ".join(context_after or [])
+        if BANTER_LAUGH_RE.search(after_blob) and not DISTRESS_RESPONSE_RE.search(after_blob):
+            return "support_empathy_active_listening"
     return behavior_id
 
 
@@ -532,19 +682,25 @@ def classify_episode_type(
         "loyalty_consistency_reliability": "reciprocal_effort",
         "honesty_transparency": "reciprocal_effort",
         "conflict_constructive_communication": "boundary_setting",
+        "healthy_space_communication": "boundary_setting",
         "manip_blame_shifting_darvo": "blame_shifting",
         "manip_silent_treatment_punishment": "emotional_withdrawal",
         "manip_intermittent_reinforcement": "emotional_withdrawal",
         "manip_minimizing_feelings": "invalidation",
         "manip_guilt_tripping": "guilt_induction",
+        "manip_conditional_apology": "guilt_induction",
+        "manip_care_as_pressure": "guilt_induction",
         "manip_playing_victim": "guilt_induction",
         "manip_emotional_blackmail": "controlling_coercion",
         "manip_ultimatums_threats": "controlling_coercion",
         "control_monitoring_demands": "controlling_coercion",
         "control_unfounded_accusations": "controlling_coercion",
+        "manip_double_standards": "controlling_coercion",
         "disrespect_contempt_insults": "conflict_escalation",
+        "manip_humiliation_as_humor": "conflict_escalation",
         "disrespect_dismissiveness": "emotional_withdrawal",
         "disrespect_boundary_violation": "boundary_violation",
+        "words_actions_contradiction": "words_actions_mismatch",
     }
     return mapping.get(norm_id, "general_interaction")
 
@@ -594,17 +750,23 @@ def extract_tones_and_behaviors(
         "loyalty_consistency_reliability": ["reciprocity"],
         "honesty_transparency": ["accountability"],
         "conflict_constructive_communication": ["boundary_setting", "repair_attempts"],
+        "healthy_space_communication": ["boundary_setting"],
         "manip_blame_shifting_darvo": ["blame_shifting", "deflection"],
         "manip_guilt_tripping": ["guilt_induction"],
+        "manip_conditional_apology": ["guilt_induction", "deflection"],
+        "manip_care_as_pressure": ["guilt_induction", "controlling_behavior"],
         "manip_playing_victim": ["guilt_induction", "deflection"],
         "manip_silent_treatment_punishment": ["stonewalling", "emotional_withdrawal"],
         "manip_intermittent_reinforcement": ["emotional_withdrawal", "avoidance"],
         "manip_minimizing_feelings": ["invalidation"],
+        "manip_humiliation_as_humor": ["invalidation"],
+        "manip_double_standards": ["controlling_behavior"],
         "manip_emotional_blackmail": ["controlling_behavior", "guilt_induction"],
         "manip_ultimatums_threats": ["threatening_behavior", "controlling_behavior"],
         "control_monitoring_demands": ["controlling_behavior"],
         "disrespect_dismissiveness": ["avoidance", "invalidation"],
         "disrespect_boundary_violation": ["controlling_behavior"],
+        "words_actions_contradiction": ["avoidance", "blame_shifting"],
     }
     if not behaviors:
         behaviors = list(behavior_map.get(norm_id, []))

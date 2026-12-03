@@ -283,10 +283,20 @@ def test_multilingual_formats_and_protective_precision():
     assert recall == 1.0
     assert f1 == 1.0
 
-    # Martyr / conditional non-apology must NOT be classified as genuine repair
+    # Conditional/martyr apology must NOT auto-convict from text alone,
+    # and MUST reclassify to manip_conditional_apology when context shows blame-shifting or repeated behavior
     non_apology = "Agr mre vja sy khein be kbe be hurt Howa houn to Dil sy mazrat"
     assert is_drama_non_apology(non_apology) is True
-    assert normalize_behavior_id("accountability_genuine_repair", non_apology) == "manip_guilt_tripping"
+    assert normalize_behavior_id("accountability_genuine_repair", non_apology) == "accountability_genuine_repair"
+    assert (
+        normalize_behavior_id(
+            "accountability_genuine_repair",
+            non_apology,
+            context_after=["Tum har waqt overreact karti ho, sab tumhari galti hai."],
+            repeated_offense=True,
+        )
+        == "manip_conditional_apology"
+    )
 
     tones, behaviors = extract_tones_and_behaviors(
         behavior_id="support_protective_scolding",

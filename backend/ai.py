@@ -27,6 +27,12 @@ from google import genai
 from google.genai import types
 
 from db import BaseVectorStore, get_vector_store
+from deep_engine import (
+    build_counter_evidence,
+    build_words_vs_actions,
+    enrich_report_five_levels,
+    plan_chronological_batches,
+)
 from embeddings import GeminiEmbeddingService
 from lenses import get_lens
 from retrieval import HybridRetriever
@@ -39,7 +45,7 @@ from schemas import (
     VerifiedEvidence,
 )
 from stats import compute_deterministic_stats
-from taxonomy import get_taxonomy_prompt_text
+from taxonomy import evaluate_apology_in_context, get_taxonomy_prompt_text
 from vector_pipeline import (
     build_validated_episodes,
     index_context_embeddings,
@@ -49,18 +55,18 @@ from vector_pipeline import (
 )
 from verifier import verify_and_filter_events
 
-CHUNK_SIZE = 400
-OVERLAP = 25
+CHUNK_SIZE = 180
+OVERLAP = 12
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 
-SYSTEM_RULES = """You are UnTangle's Relationship Intelligence & Behavioral Communication Analyst. Be razor-sharp, realistic, and unapologetically direct.
+SYSTEM_RULES = """You are UnTangle's Relationship Intelligence & Behavioral Communication Analyst. Be razor-sharp, fair, context-aware, and realistic.
 Your core rules:
-1. Describe BEHAVIOR PATTERNS clearly without clinical disorder diagnoses (no "narcissist" or "borderline"), AND never soften real emotional blackmail, threats, guilt-tripping, contempt, ultimatums, or hot-and-cold breadcrumbing into vague therapist-speak.
-2. Catch the actual drama across English, Urdu, Roman Urdu, Hindi, Hinglish, emojis, and sarcasm. Explain what happened plainly, quote verbatim from the transcript, and provide short English translations where helpful.
-3. PERFORMATIVE / MARTYR NON-APOLOGY RULE: NEVER classify conditional, sweeping, or dramatic farewell apologies ("if I ever hurt you", "agr mre vja sy hurt howa houn to dil sy mazrat", "maaf kar dena", "ab nahi disturb karunga/karungi") as Green Flags or Genuine Repair. When paired with goodbye drama or victimhood without concrete accountability, classify them as `manip_guilt_tripping` / dramatic farewell pressure.
-4. Separate observable facts from interpretations, and include `innocent_alternative` for contested points. Judge BOTH participants by the exact same standard.
-5. TONE & INTENT GUARDRAIL: Never misclassify genuine protective care or tough-love concern for wellbeing (health, safety, sleep, exams, driving safely, career) as disrespect or control unless paired with humiliation or coercion.
-6. NO GENERIC CLICHÉS IN ADVICE OR SUMMARIES: Never write filler like "practice reassurance", "self-soothe", "use I-statements", "communicate openly", or "set healthy boundaries" without tying it to an exact observed chat habit and concrete words to use or stop using.
+1. Describe BEHAVIOR PATTERNS clearly without clinical disorder diagnoses (no "narcissist", "borderline", or "abuser"), AND never soften real emotional blackmail, threats, guilt-tripping, contempt, ultimatums, or humiliation into vague filler.
+2. UNDERSTAND MEANING IN CONTEXT (NEVER KEYWORDS ALONE): Look at what came before and after each message across English, Urdu, Roman Urdu, Hindi, Hinglish, and emojis. Distinguish observable behavior, plausible intent, and actual impact.
+3. CONTEXTUAL APOLOGY RULE: NEVER automatically classify conditional or farewell apologies ("if I ever hurt you", "agr hurt howa houn", "maaf kar dena") as manipulation purely from phrasing. Check surrounding messages, specific ownership, recurrence, and subsequent behaviour. Genuine apologies stay `accountability_genuine_repair`; only conditional/martyr deflections paired with blame reversal, repeated violation, or victim-playing without ownership belong in `manip_conditional_apology` / `manip_guilt_tripping`.
+4. HUMOUR VS HUMILIATION & CARE VS PRESSURE: Distinguish harmless mutual banter (reciprocated laughter, zero distress) from `manip_humiliation_as_humor` ("just a joke, you're too sensitive" after hurting someone). Distinguish genuine protective care (`support_protective_scolding` for health/safety/exams) from `manip_care_as_pressure` ("you keep making me act this way"). Distinguish `healthy_space_communication` (calm communicated break + constructive return) from punitive silent treatment.
+5. COUNTER-EVIDENCE & UNCERTAINTY: Actively look for counter-evidence for both people. Separate severity from confidence, allow "uncertain" / "No clear concerning pattern detected", and judge BOTH participants by the exact same standard.
+6. NO GENERIC CLICHÉS: Never write filler like "practice reassurance", "self-soothe", "use I-statements", or "communicate openly". Ground every point in observed chat habits and exact verbatim quotes.
 7. If risk of self-harm leverage, intimidation, or threats is detected, surface a calm, direct safety notice immediately.
 """
 
@@ -282,21 +288,35 @@ def analyze(
 
     stats = compute_deterministic_stats(indexed_messages, person_a, person_b)
     full_forensics = _scan_full_chat_drama(indexed_messages, person_a, person_b)
-    analysis_subset = _select_high_signal_slice(indexed_messages, max_count=160)
+    batches, coverage = plan_chronological_batches(
+        indexed_messages,
+        batch_size=CHUNK_SIZE,
+        overlap=OVERLAP,
+        max_deep_batches=6,
+    )
+    # Deduplicated ordered messages covered across chronological batches for embedding indexing
+    seen_embed_idx: set[int] = set()
+    analysis_subset: list[dict[str, Any]] = []
+    for b in batches:
+        for m in b["messages"]:
+            mi = int(m["index"])
+            if mi not in seen_embed_idx:
+                seen_embed_idx.add(mi)
+                analysis_subset.append(m)
 
     vec_store = store or get_vector_store()
     emb_service = embedder
     if enable_embeddings and emb_service is None and os.getenv("GEMINI_API_KEY"):
         emb_service = GeminiEmbeddingService(store=vec_store)
 
-    chunks = [(i, analysis_subset[i : i + CHUNK_SIZE]) for i in range(0, len(analysis_subset), CHUNK_SIZE)]
     all_candidate_events: list[BehaviorEvent] = []
     chunk_summaries: list[str] = []
 
-    def _run_chunk(args: tuple[int, tuple[int, list[dict[str, Any]]]]):
-        n, (start_idx, chunk_msgs) = args
-        ctx_msgs = analysis_subset[max(0, start_idx - OVERLAP) : start_idx]
-        prompt = f"""PASS A: MULTI-LABEL BEHAVIORAL & TONE EXTRACTION
+    def _run_chunk(batch: dict[str, Any]):
+        n = int(batch["batch_num"])
+        chunk_msgs = batch["messages"]
+        ctx_msgs = batch["context"]
+        prompt = f"""PASS A (LEVELS 1 & 2): CONTEXTUAL MESSAGE & INTERACTION EXTRACTION
 Person A = {person_a}
 Person B = {person_b}
 Relationship Type = {lens['label']} ({lens['id']})
@@ -304,37 +324,36 @@ User Context Note = {context_note or 'None provided'}
 Lens Focus: {', '.join(lens['focus_areas'])}
 Specific Lens Guidance: {lens['system_guidance']}
 
-FULL-CHAT DRAMA SCAN (100% of {total_msgs} messages):
+FULL-CHAT FORENSIC SCAN (100% of {total_msgs} messages):
 {json.dumps(full_forensics, ensure_ascii=False)}
 
 TAXONOMY OF BEHAVIORS TO DETECT:
 {taxonomy_prompt}
 
-CHUNK {n}/{len(chunks)} (Messages {chunk_msgs[0]['index']} to {chunk_msgs[-1]['index']}):
+CHRONOLOGICAL BATCH {n}/{len(batches)} (Messages {chunk_msgs[0]['index']} to {chunk_msgs[-1]['index']}):
 """
         if ctx_msgs:
-            prompt += f"\n--- PRIOR CONTEXT (background only, do not extract events from here) ---\n{fmt_indexed(ctx_msgs)}\n"
+            prompt += f"\n--- PRIOR CONVERSATION CONTEXT (preserved from previous batch, background only) ---\n{fmt_indexed(ctx_msgs)}\n"
 
-        prompt += f"""\n--- ACTIVE CHUNK TO ANALYZE ---\n{fmt_indexed(chunk_msgs)}
+        prompt += f"""\n--- ACTIVE CHRONOLOGICAL EXCHANGE ---\n{fmt_indexed(chunk_msgs)}
 
 TASK:
-Catch the sharpest behavioral & drama events for BOTH {person_a} and {person_b} (aim for the 3-4 strongest patterns per person covering manipulation/red, friction/watch, and genuine warmth/green where evidenced).
-For each event:
+Analyze interactions in full before/after context for BOTH {person_a} and {person_b}. Catch disguised patterns AND genuine healthy repair/care/space:
 1. message_index: exact integer matching [idx].
 2. speaker: exact name ({person_a} or {person_b}).
-3. behavior_id: from the taxonomy.
+3. behavior_id: exact ID from the taxonomy (`manip_conditional_apology`, `manip_humiliation_as_humor`, `manip_care_as_pressure`, `manip_double_standards`, `healthy_space_communication`, `words_actions_contradiction`, `support_protective_scolding`, `accountability_genuine_repair`, etc.).
 4. quote: EXACT verbatim excerpt from that message. NEVER paraphrase or invent.
-5. context_note: what triggered it and what followed.
+5. context_note: what triggered it, the other person's reaction, and what followed.
 6. tone: primary emotional tone; AND populate `tones` (multi-label from: affectionate, supportive, protective, reassuring, neutral, frustrated, angry, sarcastic, dismissive, defensive, contemptuous, hurt, anxious, passive_aggressive, playful, apologetic).
 7. behaviors: multi-label from: emotional_support, active_listening, reassurance, reciprocity, accountability, boundary_setting, avoidance, stonewalling, blame_shifting, guilt_induction, invalidation, controlling_behavior, threatening_behavior, repair_attempts, deflection, emotional_withdrawal.
-8. reason_behind_behavior: WHY the speaker said this. Remember: genuine protective concern (health, safety, studies, sleep) is `support_protective_scolding` (Green); conditional/dramatic farewell apologies ("if I ever hurt you", "agr hurt howa houn to dil sy mazrat") are `manip_guilt_tripping` (Red), NOT repair.
-9. intensity (1..3), confidence (0.0..1.0), innocent_alternative, translation (if Urdu/Roman Urdu/Hindi/Hinglish).
+8. reason_behind_behavior: distinguish observable words vs plausible intent vs actual impact. Never automatically flag conditional apologies/jokes/breaks without checking surrounding turns.
+9. intensity (1..3), confidence (0.0..1.0), innocent_alternative (counter-evidence or benign reading), translation (if Urdu/Roman Urdu/Hindi/Hinglish).
 """
         try:
             res: ChunkBehaviorEvents = _call_gemini(prompt, ChunkBehaviorEvents)
-            return res.events, (f"Section {n}: {res.section_summary}" if res.section_summary else "")
+            return res.events, (f"Batch {n} (#{chunk_msgs[0]['index']}-#{chunk_msgs[-1]['index']}): {res.section_summary}" if res.section_summary else "")
         except Exception:
-            return [], f"Section {n}: Analyzed ({len(chunk_msgs)} messages)"
+            return [], f"Batch {n}: Analyzed ({len(chunk_msgs)} messages)"
 
     def _embed_messages_task() -> int:
         if not (enable_embeddings and emb_service is not None):
@@ -368,14 +387,14 @@ For each event:
             return 0
 
     if progress_callback:
-        progress_callback("Extracting behavior & vector embeddings in parallel...", 35)
+        progress_callback("Analyzing full chronological timeline & vector embeddings...", 35)
 
     msg_vec_count = 0
     ctx_vec_count = 0
     with ThreadPoolExecutor(max_workers=4) as pool:
         msg_fut = pool.submit(_embed_messages_task)
         ctx_fut = pool.submit(_embed_contexts_task)
-        chunk_futures = [pool.submit(_run_chunk, pair) for pair in enumerate(chunks, 1)]
+        chunk_futures = [pool.submit(_run_chunk, b) for b in batches]
         for fut in chunk_futures:
             evts, summary_line = fut.result()
             all_candidate_events.extend(evts)
@@ -385,10 +404,12 @@ For each event:
         ctx_vec_count = ctx_fut.result()
 
     if progress_callback:
-        progress_callback("Auditing verbatim evidence & building behavioral episodes...", 68)
+        progress_callback("Verifying evidence, Words-vs-Actions & counter-evidence...", 68)
 
     verified_events: list[VerifiedEvidence] = verify_and_filter_events(all_candidate_events, indexed_messages)
     episodes = build_validated_episodes(verified_events=verified_events, indexed_messages=indexed_messages)
+    det_wva = build_words_vs_actions(indexed_messages, verified_events, person_a, person_b)
+    det_counter = build_counter_evidence(indexed_messages, verified_events, det_wva)
 
     ep_vec_count = 0
     if enable_embeddings and emb_service is not None:
@@ -435,7 +456,7 @@ For each event:
     episodes_json = json.dumps(episodes, ensure_ascii=False)
     stats_json = stats.model_dump_json()
 
-    synthesis_prompt = f"""PASS C: MASTER HYBRID RELATIONSHIP INTELLIGENCE SYNTHESIS
+    synthesis_prompt = f"""PASS C (LEVELS 3, 4 & 5): DEEP 5-LEVEL RELATIONSHIP SYNTHESIS
 Person A = {person_a}
 Person B = {person_b}
 Relationship Type = {lens['label']} ({lens['id']})
@@ -444,16 +465,25 @@ Lens Focus Areas = {json.dumps(lens['focus_areas'])}
 Specific Lens Guidance = {lens['system_guidance']}
 User Context Note = {context_note or 'None provided'}
 
+CONVERSATION COVERAGE:
+{coverage.model_dump_json()}
+
 DETERMINISTIC CHAT STATISTICS (mathematically verified):
 {stats_json}
 
-FULL-CHAT DRAMA & CONFLICT SCAN (100% of {total_msgs} messages):
+FULL-CHAT FORENSIC SCAN (100% of {total_msgs} messages):
 {json.dumps(full_forensics, ensure_ascii=False)}
 
-SECTION FACTUAL SUMMARIES:
+PRE-AUDIT WORDS VS ACTIONS COMPARISON:
+{json.dumps([w.model_dump() for w in det_wva], ensure_ascii=False)}
+
+PRE-AUDIT COUNTER-EVIDENCE & UNCERTAINTY:
+{det_counter.model_dump_json()}
+
+CHRONOLOGICAL BATCH SUMMARIES:
 {chr(10).join(chunk_summaries)}
 
-VALIDATED BEHAVIORAL EPISODES:
+VALIDATED BEHAVIORAL EPISODES (Level 3):
 {episodes_json}
 
 SEMANTICALLY RETRIEVED CONVERSATION WINDOWS:
@@ -462,27 +492,33 @@ SEMANTICALLY RETRIEVED CONVERSATION WINDOWS:
 VERIFIED EVIDENCE DATABASE (ONLY cite quotes from here):
 {verified_events_json}
 
-INSTRUCTIONS:
-1. headline_verdict: 2-3 sharp, plain-English, unmistakable sentences calling out the real dynamic and central drama under the {lens['label']} lens (who chases vs who pulls back, main conflict trigger, and emotional cost). Never write vague filler.
-2. For both {person_a} and {person_b}, complete PersonProfileV2:
-   - All 8 trait_evaluations (manipulation_patterns, disrespect_rudeness, control_jealousy, loyalty_reliability, honesty_transparency, emotional_support, accountability, conflict_style) with crisp, direct 1-sentence explanations naming actual habits.
-   - top_patterns: pick the TOP 3-4 highest-impact behaviors with verified evidence (prefer distinct patterns across Red, Watch Out, and Green so the full dynamic is clear; keep why_it_matters to 1 punchy sentence).
-   - green_flags and red_flags: up to 3 concrete, punchy, plain-English bullets per side (NO martyr non-apologies in green_flags, NO protective health/safety care in red_flags).
-3. dynamics: describe exact initiation asymmetry, pursue/withdraw trap, power balance, and step-by-step conflict loop observed in this chat.
-4. lens_insights: 2-3 sharpest insights tailored to {lens['label']}.
-5. action_plan (CRITICAL ANTI-CLICHÉ MANDATE):
-   - NEVER write generic therapist advice ("practice reassurance", "self-soothe", "use I-statements", "communicate openly", "build trust").
-   - Every item in `person_a`, `person_b`, `together`, and `if_treated_this_way_guidance` MUST name an exact recurring habit/phrase from THIS chat and give a concrete behavioral move or ready-to-send reply/boundary script matching their tone.
-6. risk_screen and limitations.
+INSTRUCTIONS (Deep internally, concise externally):
+1. headline_verdict: 2-3 sharp, plain-English sentences calling out the true dynamic under the {lens['label']} lens. If evidence is light or healthy, state clearly: "No clear concerning pattern detected" or describe positive stability fairly.
+2. relationship_snapshot: fill overall_dynamic, primary_pattern, healthy_dynamic, main_concern, short_summary, confidence_note cleanly (concise, scannable).
+3. For both {person_a} and {person_b}, complete PersonProfileV2 (all 8 trait_evaluations, top 3-4 verified top_patterns, up to 3 concise green_flags and 3 red_flags). Keep genuine apologies/space requests/protective concern in green_flags; only flag conditional apologies when context proves blame deflection or repeated lack of accountability.
+4. hidden_behaviors (2-5 concise findings covering disguised patterns & genuine healthy counter-behaviors with verified quotes, recurrence_count, severity vs confidence separated, surrounding_exchange, counter_evidence).
+5. recurring_cycles (1-3 evidenced cycle diagrams e.g. ["Trigger", "Blame-Shifting", "Conditional Apology", "Short Calm", "Repeat"] only when >=2 incidents support it).
+6. words_vs_actions (up to 4 paired claim-vs-action comparisons using ONLY verified transcript quotes).
+7. key_moments (3-6 chronological Incident summaries with participants, timestamps, supporting_quotes, surrounding_exchange, short_interpretation, counter_evidence).
+8. counter_evidence & reality_check: whats_happening, strongest_evidence, whats_uncertain, what_to_watch_next.
+9. dynamics, lens_insights (2-3 items), risk_screen, action_plan (concrete, chat-specific, ZERO therapist clichés!), and limitations.
 """
 
     report: Report = _call_gemini(synthesis_prompt, Report)
-    _post_audit_report(report, full_forensics)
     report.stats = stats
     report.relationship_type = lens["id"]
     report.lens_used = lens["label"]
     report.summary = report.headline_verdict
     report.assessment = report.dynamics.effort_and_power_balance
+    _post_audit_report(report, verified_events, indexed_messages)
+    enrich_report_five_levels(
+        report=report,
+        indexed_messages=indexed_messages,
+        verified_events=verified_events,
+        coverage=coverage,
+        person_a=person_a,
+        person_b=person_b,
+    )
     report.overall_indicative_score = _calculate_indicative_score(report)
     report.behavioral_episodes = [BehavioralEpisode(**ep) for ep in episodes]
     report.embedding_stats = EmbeddingStats(
@@ -502,29 +538,30 @@ INSTRUCTIONS:
     return report
 
 
-def _post_audit_report(report: Report, full_forensics: dict[str, Any]) -> None:
-    """Rejects martyr non-apologies from green_flags and preserves sharp top-3 per-person lists."""
+def _post_audit_report(
+    report: Report,
+    verified_events: list[VerifiedEvidence],
+    indexed_messages: list[dict[str, Any]],
+) -> None:
+    """Contextually audits green_flags and red_flags (never auto-penalizes genuine or isolated conditional apologies)."""
+    repeated_speakers = {
+        ev.speaker.lower()
+        for ev in verified_events
+        if ev.behavior_id in ("manip_conditional_apology", "manip_guilt_tripping", "manip_blame_shifting_darvo")
+    }
     for prof in (report.person_a_profile, report.person_b_profile):
         cleaned_greens: list[str] = []
         moved_reds: list[str] = []
+        sp_has_verified_manip = prof.name.lower() in repeated_speakers if prof.name else False
         for g in prof.green_flags:
-            if _MARTYR_APOLOGY_RE.search(g or ""):
-                moved_reds.append(f"Dramatic / conditional non-apology: {g}")
-            else:
-                cleaned_greens.append(g)
+            if _MARTYR_APOLOGY_RE.search(g or "") and sp_has_verified_manip:
+                cls, _ = evaluate_apology_in_context(g, repeated_offense=True)
+                if cls != "accountability_genuine_repair":
+                    moved_reds.append(f"Contextually blame-redirecting / conditional apology: {g}")
+                    continue
+            cleaned_greens.append(g)
         prof.green_flags = cleaned_greens[:3]
         prof.red_flags = (moved_reds + list(prof.red_flags))[:3]
-
-    # Ensure deterministic martyr non-apologies from full-chat scan surface if red_flags are empty
-    martyrs = full_forensics.get("martyr_non_apologies") or []
-    for mq in martyrs[:2]:
-        sp = mq.get("speaker", "")
-        txt = mq.get("text", "")
-        idx = mq.get("index", "")
-        for prof in (report.person_a_profile, report.person_b_profile):
-            if prof.name and (prof.name.lower() in sp.lower() or sp.lower() in prof.name.lower()):
-                if len(prof.red_flags) < 3 and not any("non-apology" in r.lower() for r in prof.red_flags):
-                    prof.red_flags.append(f"Guilt-loaded / conditional apology (#{idx}): \"{txt}\"")
 
 
 def _calculate_indicative_score(report: Report) -> int:

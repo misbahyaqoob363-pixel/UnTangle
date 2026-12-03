@@ -66,11 +66,35 @@ def verify_event(event: BehaviorEvent, indexed_messages: list[dict]) -> Verified
     if not matched_msg:
         return None
 
+    pos = max(0, actual_idx - 1)
+    ctx_before = [m["text"] for m in indexed_messages[max(0, pos - 2) : pos]]
+    ctx_after = [m["text"] for m in indexed_messages[pos + 1 : min(len(indexed_messages), pos + 4)]]
+    later_by_same_speaker = [
+        m["text"].lower()
+        for m in indexed_messages[pos + 1 : min(len(indexed_messages), pos + 35)]
+        if m.get("sender", "").lower() == matched_msg.get("sender", "").lower()
+    ]
+    repeated_harsh = any(
+        any(tok in t for tok in (
+            "you made me", "your fault", "too sensitive", "block", "goodbye", "shut up",
+            "pathetic", "tumhari galti", "overreact", "ab nii disturb", "mazak tha",
+        ))
+        for t in later_by_same_speaker
+    )
+    subsequent_calm = bool(later_by_same_speaker) and not repeated_harsh and any(
+        any(tok in t for tok in ("let's", "understand", "respect", "sorry", "thank", "calm", "take care"))
+        for t in later_by_same_speaker
+    )
+
     norm_behavior_id = normalize_behavior_id(
         behavior_id=event.behavior_id,
         quote=event.quote,
         tone=event.tone,
         reason_behind_behavior=event.reason_behind_behavior,
+        context_before=ctx_before,
+        context_after=ctx_after,
+        subsequent_improved=subsequent_calm,
+        repeated_offense=repeated_harsh,
     )
     tones, behaviors = extract_tones_and_behaviors(
         behavior_id=norm_behavior_id,

@@ -69,7 +69,7 @@ object LocalOfflineAnalyzer {
 
             val quote = verified.text.take(150).trim()
             val normId = BehaviorTaxonomy.normalizeBehaviorId(
-                rawBehaviorId = cls.flagIds.firstOrNull() ?: cls.primaryBehaviorId,
+                rawBehaviorId = cls.primaryBehaviorId.ifBlank { cls.flagIds.firstOrNull() },
                 quote = quote,
                 tone = cls.tones.joinToString(", "),
                 reasonBehindBehavior = cls.reason
@@ -197,7 +197,43 @@ object LocalOfflineAnalyzer {
             )
         }
 
+        val coverageInfo = com.untangle.app.domain.model.CoverageInfo(
+            totalMessages = scoped.size,
+            messagesAnalyzedDeeply = scoped.size,
+            batchesProcessed = 1,
+            coveragePercent = if (scoped.isNotEmpty()) 100.0 else 0.0,
+            mode = "offline_preview",
+            note = "100% of ${scoped.size} messages scanned deterministically on-device."
+        )
+        val hiddenList = buildHiddenBehaviorsOffline(scoped, candidates)
+        val wvaList = buildWordsVsActionsOffline(scoped, candidates)
+        val momentList = buildKeyMomentsOffline(scoped, candidates)
+        val cycleList = buildRecurringCyclesOffline(momentList, wvaList, stats)
+        val counterSummary = buildCounterEvidenceOffline(scoped, candidates, wvaList)
+        val snapshot = com.untangle.app.domain.model.RelationshipSnapshot(
+            overallDynamic = headline,
+            primaryPattern = cycleList.firstOrNull()?.patternName
+                ?: hiddenList.firstOrNull()?.title
+                ?: "No clear concerning pattern detected",
+            healthyDynamic = counterSummary.healthyCounterSignals.firstOrNull()
+                ?: profileA.greenFlags.firstOrNull()
+                ?: profileB.greenFlags.firstOrNull()
+                ?: "Routine communication balance across ${scoped.size} messages",
+            mainConcern = hiddenList.firstOrNull { it.severity in listOf("moderate", "high") }?.title
+                ?: "No clear concerning pattern detected",
+            shortSummary = headline,
+            confidenceNote = "On-device deterministic scan across ${scoped.size} messages."
+        )
+        val realityCheck = com.untangle.app.domain.model.RealityCheck(
+            whatsHappening = headline,
+            strongestEvidence = momentList.take(2).mapNotNull { it.supportingQuotes.firstOrNull() }
+                .ifEmpty { listOf("Initiation split: $personA ${stats.initiationA.roundToInt()}% vs $personB ${stats.initiationB.roundToInt()}%.") },
+            whatsUncertain = counterSummary.uncertainOrInconclusive.take(2),
+            whatToWatchNext = buildTogetherPlan(forensics, candidates).take(2)
+        )
+
         return Report(
+            schemaVersion = 3,
             relationshipType = lensId,
             lensUsed = lens.label,
             headlineVerdict = headline,
@@ -234,6 +270,14 @@ object LocalOfflineAnalyzer {
             challenges = (profileA.redFlags + profileB.redFlags).distinct().take(4),
             overallIndicativeScore = overallScore,
             lensAlignment = if (!lensAlignment.isFit) lensAlignment else null,
+            coverageInfo = coverageInfo,
+            relationshipSnapshot = snapshot,
+            hiddenBehaviors = hiddenList,
+            recurringCycles = cycleList,
+            wordsVsActions = wvaList,
+            keyMoments = momentList,
+            counterEvidence = counterSummary,
+            realityCheck = realityCheck,
             behavioralEpisodes = episodes,
             forensics = forensics,
             isOfflinePreview = true
@@ -332,23 +376,43 @@ object LocalOfflineAnalyzer {
 
         val retrievedSummary = retrievedContextNotes.firstOrNull()
         val hasProtective = dedupEvidence.any { BehaviorTaxonomy.isProtectiveConcern(it.quote) }
-        val hasMartyrNonApology = dedupEvidence.any { BehaviorTaxonomy.isDramaNonApology(it.quote) }
+        val hasMartyrNonApology = report.hiddenBehaviors.any { it.behaviorId == "manip_conditional_apology" || it.behaviorId == "manip_guilt_tripping" }
         val leadQuote = dedupEvidence.firstOrNull()?.let { "\"${it.quote.take(80)}\" (${it.speaker})" }
         val initDiff = "${personA} ${report.stats.initiationA.roundToInt()}% vs ${personB} ${report.stats.initiationB.roundToInt()}%"
+        val matchedWva = report.wordsVsActions.firstOrNull()
+        val matchedCounter = report.counterEvidence.healthyCounterSignals.firstOrNull()
+            ?: report.counterEvidence.claimsChallenged.firstOrNull()
 
         val direct = when {
-            hasProtective -> "That message shows protective urgency for wellbeing rather than controlling hostility. ${retrievedSummary ?: report.dynamics.pursueWithdrawDynamic}"
-            hasMartyrNonApology -> "That line (${leadQuote ?: "conditional apology"}) is a martyr farewell / guilt-loaded non-apology, not clean accountability. Watch whether follow-through changes over the next few days instead of reacting to the drama."
-            "apolog" in qLower || "sorry" in qLower -> "$personA apologized ${report.stats.apologyCountA}x and $personB apologized ${report.stats.apologyCountB}x (${initDiff}). ${retrievedSummary ?: if (leadQuote != null) "Anchor quote: $leadQuote — look at whether actions match words afterwards." else "Notice whether apologies name the exact mistake or use 'if I hurt you' phrasing."}"
-            "effort" in qLower || "initiat" in qLower || "balance" in qLower -> "$personA initiates ${report.stats.initiationA.roundToInt()}% (${report.stats.doubleTextA} double-texts, median ${report.stats.medianReplyDelayA.roundToInt()}m) vs $personB at ${report.stats.initiationB.roundToInt()}% (${report.stats.doubleTextB} double-texts, median ${report.stats.medianReplyDelayB.roundToInt()}m)."
-            "reply" in qLower || "draft" in qLower || "respond" in qLower -> "Keep your reply short, calm, and anchored to one clear point instead of feeding back-and-forth drama (${initDiff}). ${retrievedSummary ?: report.headlineVerdict}"
-            "flag" in qLower || "red" in qLower || "manipul" in qLower || "toxic" in qLower -> (retrievedSummary ?: report.headlineVerdict) + (if (leadQuote != null) " Key evidence: $leadQuote." else "")
-            else -> "${report.headlineVerdict} (Initiation: $initDiff" + (if (leadQuote != null) "; cited: $leadQuote)" else ")")
+            "counter" in qLower || "challeng" in qLower || "misunderstand" in qLower || "other side" in qLower ->
+                "Counter-evidence check: ${matchedCounter ?: report.counterEvidence.uncertainOrInconclusive.firstOrNull() ?: "Routine calm exchanges exist outside tension moments."} Uncertainty: ${report.realityCheck.whatsUncertain.firstOrNull() ?: "Text logs cannot capture offline voice calls."}"
+            "joke" in qLower || "humor" in qLower || "humour" in qLower || "humiliat" in qLower ->
+                report.hiddenBehaviors.firstOrNull { "humor" in it.behaviorId || "contempt" in it.behaviorId }
+                    ?.let { "${it.title} (${it.speaker}): ${it.explanation} Quote: \"${it.quote.take(70)}\". Counter-reading: ${it.counterEvidence.firstOrNull() ?: "Verify whether both sides laughed without hurt."}" }
+                    ?: "Humor vs humiliation check: look at the recipient's immediate reply — harmless banter gets mutual laughter, whereas humiliation triggers hurt followed by 'too sensitive'."
+            hasProtective ->
+                "Context check: the quoted urgency reflects protective wellbeing concern rather than controlling hostility. ${retrievedSummary ?: report.dynamics.pursueWithdrawDynamic}"
+            ("apolog" in qLower || "sorry" in qLower || "genuine" in qLower) && matchedWva != null ->
+                "${matchedWva.speaker}'s apology/claim (#${matchedWva.claimIndex}) reads as ${matchedWva.status.uppercase(Locale.ROOT)}: ${matchedWva.subsequentBehavior}. ${matchedWva.interpretation}"
+            hasMartyrNonApology && ("guilt" in qLower || "apolog" in qLower || "why" in qLower) ->
+                "That conditional apology appears paired with blame redirection or drama rather than direct repair (${leadQuote ?: "see key moments"}). Counter-point: ${matchedCounter ?: "Check whether behaviour changes afterwards."}"
+            "before" in qLower || "pattern" in qLower || "cycle" in qLower || "repeat" in qLower ->
+                report.recurringCycles.firstOrNull()?.let { "${it.patternName} (${it.occurrences}x): ${it.steps.joinToString(" -> ")}. ${it.summary}" }
+                    ?: (retrievedSummary ?: report.headlineVerdict)
+            "effort" in qLower || "initiat" in qLower || "balance" in qLower ->
+                "$personA initiates ${report.stats.initiationA.roundToInt()}% (${report.stats.doubleTextA} double-texts, median ${report.stats.medianReplyDelayA.roundToInt()}m) vs $personB at ${report.stats.initiationB.roundToInt()}% (${report.stats.doubleTextB} double-texts, median ${report.stats.medianReplyDelayB.roundToInt()}m)."
+            "reply" in qLower || "draft" in qLower || "respond" in qLower ->
+                "Keep your reply short, calm, and anchored to one clear point instead of feeding back-and-forth drama (${initDiff}). ${retrievedSummary ?: report.headlineVerdict}"
+            "flag" in qLower || "red" in qLower || "manipul" in qLower || "toxic" in qLower ->
+                (retrievedSummary ?: report.headlineVerdict) + (if (leadQuote != null) " Key evidence: $leadQuote." else "")
+            else ->
+                "${report.headlineVerdict} (Initiation: $initDiff" + (if (leadQuote != null) "; cited: $leadQuote)" else ")")
         }
 
         val alternatives = buildList {
+            report.counterEvidence.alternativeInterpretations.take(1).forEach { add(it) }
             retrievalBundle?.episodes?.mapNotNull { it.entity.alternativeExplanation.takeIf { alt -> alt.isNotBlank() } }
-                ?.distinct()?.take(2)?.forEach { add(it) }
+                ?.distinct()?.take(1)?.forEach { add(it) }
             if (isEmpty()) {
                 add("Competing hypothesis: busy schedules, offline voice calls not visible in text exports, or acute external stress may explain isolated blunt replies.")
             }
@@ -474,5 +538,220 @@ object LocalOfflineAnalyzer {
         }
         list += "Judge patterns across repeated episodes rather than one heated message, and trust clear boundary follow-through."
         return list
+    }
+
+    private fun buildSurroundingLines(scoped: List<ChatMessage>, centerIndex: Int): List<String> {
+        val pos = scoped.indexOfFirst { it.index == centerIndex }.takeIf { it >= 0 } ?: return emptyList()
+        val lo = (pos - 2).coerceAtLeast(0)
+        val hi = (pos + 2).coerceAtMost(scoped.lastIndex)
+        return scoped.subList(lo, hi + 1).map { "[#${it.index}] ${it.speaker}: ${it.text.take(150)}" }
+    }
+
+    private fun buildHiddenBehaviorsOffline(
+        scoped: List<ChatMessage>,
+        candidates: List<CandidateEvidence>
+    ): List<com.untangle.app.domain.model.HiddenBehaviorFinding> {
+        return candidates
+            .groupBy { it.speaker to it.primaryBehaviorId }
+            .entries
+            .sortedWith(
+                compareByDescending<Map.Entry<Pair<String, String>, List<CandidateEvidence>>> {
+                    when (it.value.first().severity) {
+                        FlagSeverity.RED -> 3
+                        FlagSeverity.WATCH -> 2
+                        FlagSeverity.GREEN -> 1
+                    }
+                }.thenByDescending { it.value.size }
+            )
+            .take(5)
+            .map { (key, list) ->
+                val top = list.maxBy { it.evidence.confidence }
+                val count = list.size
+                val recLabel = when {
+                    count >= 4 -> "pervasive"
+                    count >= 2 -> "recurring"
+                    else -> "isolated"
+                }
+                val sev = when (top.severity) {
+                    FlagSeverity.GREEN -> "healthy"
+                    FlagSeverity.RED -> "high"
+                    FlagSeverity.WATCH -> "moderate"
+                }
+                val conf = when {
+                    top.evidence.confidence >= 0.8 && count >= 2 -> "high"
+                    top.evidence.confidence >= 0.6 -> "medium"
+                    else -> "uncertain"
+                }
+                com.untangle.app.domain.model.HiddenBehaviorFinding(
+                    title = BehaviorTaxonomy.humanizeLabel(key.second),
+                    behaviorId = key.second,
+                    speaker = key.first,
+                    quote = top.evidence.quote,
+                    messageIndex = top.evidence.messageIndex,
+                    timestamp = top.evidence.timestamp,
+                    explanation = top.evidence.reasonBehindBehavior.ifBlank { top.evidence.whyItMatters }.take(180),
+                    recurrenceCount = count,
+                    recurrenceLabel = recLabel,
+                    severity = sev,
+                    confidence = conf,
+                    surroundingExchange = buildSurroundingLines(scoped, top.evidence.messageIndex),
+                    counterEvidence = listOfNotNull(top.evidence.innocentAlternative.takeIf { it.isNotBlank() }),
+                    relatedIndices = list.take(5).map { it.evidence.messageIndex }
+                )
+            }
+    }
+
+    private fun buildWordsVsActionsOffline(
+        scoped: List<ChatMessage>,
+        candidates: List<CandidateEvidence>
+    ): List<com.untangle.app.domain.model.WordsVsActionsItem> {
+        val claimRe = Regex("""\b(sorry|maaf|mazrat|apologize|promise|won'?t do|care about|respect your|trying)\b""", RegexOption.IGNORE_CASE)
+        val out = mutableListOf<com.untangle.app.domain.model.WordsVsActionsItem>()
+        val lastClaimBySpeaker = mutableMapOf<String, Int>()
+        for (i in scoped.indices) {
+            val m = scoped[i]
+            if (!claimRe.containsMatchIn(m.text)) continue
+            if (i - (lastClaimBySpeaker[m.speaker] ?: -50) < 12) continue
+            lastClaimBySpeaker[m.speaker] = i
+            val window = scoped.subList((i + 1).coerceAtMost(scoped.size), (i + 50).coerceAtMost(scoped.size))
+            val laterBySame = window.filter { it.speaker.equals(m.speaker, ignoreCase = true) }
+            if (laterBySame.isEmpty()) continue
+            val negLater = candidates.filter {
+                it.speaker.equals(m.speaker, ignoreCase = true) &&
+                    it.severity == FlagSeverity.RED &&
+                    it.evidence.messageIndex > m.index &&
+                    it.evidence.messageIndex <= m.index + 50
+            }
+            if (negLater.isNotEmpty()) {
+                val hit = negLater.first().evidence
+                out += com.untangle.app.domain.model.WordsVsActionsItem(
+                    speaker = m.speaker,
+                    status = if (negLater.size >= 2) "contradicted" else "mixed",
+                    claimOrPromise = "Apology, reassurance, or care statement",
+                    claimQuote = m.text.take(140),
+                    claimIndex = m.index,
+                    claimTs = m.timestamp,
+                    subsequentBehavior = "Followed by ${negLater.size} conflicting escalation/blame turn(s)",
+                    followUpQuote = hit.quote.take(140),
+                    followUpIndex = hit.messageIndex,
+                    repetitionCount = negLater.size,
+                    interpretation = "Statements soothing conflict were followed shortly after by repeat friction."
+                )
+            } else {
+                out += com.untangle.app.domain.model.WordsVsActionsItem(
+                    speaker = m.speaker,
+                    status = "consistent",
+                    claimOrPromise = "Apology or repair claim",
+                    claimQuote = m.text.take(140),
+                    claimIndex = m.index,
+                    claimTs = m.timestamp,
+                    subsequentBehavior = "Followed by non-hostile exchanges across next turns",
+                    followUpQuote = laterBySame.first().text.take(120),
+                    followUpIndex = laterBySame.first().index,
+                    repetitionCount = 0,
+                    interpretation = "Subsequent turns align calmly without immediate repeat escalation."
+                )
+            }
+            if (out.size >= 4) break
+        }
+        return out
+    }
+
+    private fun buildKeyMomentsOffline(
+        scoped: List<ChatMessage>,
+        candidates: List<CandidateEvidence>
+    ): List<com.untangle.app.domain.model.KeyMoment> {
+        if (candidates.isEmpty()) return emptyList()
+        val sorted = candidates.sortedBy { it.evidence.messageIndex }
+        val clusters = mutableListOf<MutableList<CandidateEvidence>>()
+        sorted.forEach { c ->
+            val last = clusters.lastOrNull()?.lastOrNull()
+            if (last == null || kotlin.math.abs(c.evidence.messageIndex - last.evidence.messageIndex) > 10) {
+                clusters += mutableListOf(c)
+            } else {
+                clusters.last() += c
+            }
+        }
+        return clusters.take(6).mapIndexed { idx, group ->
+            val lead = group.maxBy { it.evidence.confidence }
+            com.untangle.app.domain.model.KeyMoment(
+                incidentId = "INC-${idx + 1}",
+                title = BehaviorTaxonomy.humanizeLabel(lead.primaryBehaviorId),
+                incidentType = lead.primaryBehaviorId,
+                participants = group.map { it.speaker }.distinct(),
+                timestamp = lead.evidence.timestamp.ifBlank { "Msg #${lead.evidence.messageIndex}" },
+                messageIndices = group.map { it.evidence.messageIndex }.distinct(),
+                supportingQuotes = group.take(3).map { "${it.speaker}: \"${it.evidence.quote}\"" },
+                surroundingExchange = buildSurroundingLines(scoped, lead.evidence.messageIndex),
+                shortInterpretation = lead.evidence.reasonBehindBehavior.ifBlank { lead.evidence.contextNote }.take(160),
+                linkedPatterns = group.map { BehaviorTaxonomy.humanizeLabel(it.primaryBehaviorId) }.distinct().take(3),
+                counterEvidence = lead.evidence.innocentAlternative,
+                severity = when (lead.severity) {
+                    FlagSeverity.GREEN -> "healthy"
+                    FlagSeverity.RED -> "high"
+                    FlagSeverity.WATCH -> "moderate"
+                },
+                confidence = if (lead.evidence.confidence >= 0.8) "high" else "medium"
+            )
+        }
+    }
+
+    private fun buildRecurringCyclesOffline(
+        moments: List<com.untangle.app.domain.model.KeyMoment>,
+        wva: List<com.untangle.app.domain.model.WordsVsActionsItem>,
+        stats: com.untangle.app.domain.model.DeterministicStats
+    ): List<com.untangle.app.domain.model.RecurringCycle> {
+        val out = mutableListOf<com.untangle.app.domain.model.RecurringCycle>()
+        val redMoments = moments.filter { it.severity == "high" || it.severity == "moderate" }
+        val contradictions = wva.filter { it.status in listOf("contradicted", "mixed") }
+        if (redMoments.size >= 2 || contradictions.isNotEmpty()) {
+            out += com.untangle.app.domain.model.RecurringCycle(
+                cycleId = "CYC-1",
+                patternName = "Friction → Apology / Reset → Repeat",
+                steps = listOf("Trigger Raised", "Defensive / Escalated Reply", "Apology or Calm Reset", "Pattern Repeats"),
+                occurrences = maxOf(2, redMoments.size),
+                participantsInvolved = redMoments.flatMap { it.participants }.distinct().take(2),
+                summary = "Tension flares across ${redMoments.size} key incident(s), smooths over temporarily, and resurfaces.",
+                supportingIncidentIds = redMoments.take(3).map { it.incidentId },
+                counterEvidence = "Calm intervals appear between bursts; verify whether recent promises hold."
+            )
+        }
+        if (kotlin.math.abs(stats.initiationA - stats.initiationB) >= 20.0 && moments.size >= 2) {
+            out += com.untangle.app.domain.model.RecurringCycle(
+                cycleId = "CYC-${out.size + 1}",
+                patternName = "Pursuit vs Distance Rhythm",
+                steps = listOf("Repeated Initiation (${stats.initiationA.roundToInt()}%)", "Delayed / Brief Reply", "Follow-Up Check-In", "Temporary Warmth"),
+                occurrences = 2,
+                participantsInvolved = moments.flatMap { it.participants }.distinct().take(2),
+                summary = "One-sided initiation balance sustains a pursue-and-pull-back dynamic.",
+                supportingIncidentIds = moments.take(2).map { it.incidentId },
+                counterEvidence = "Schedule load or offline calls may explain some delayed turns."
+            )
+        }
+        return out
+    }
+
+    private fun buildCounterEvidenceOffline(
+        scoped: List<ChatMessage>,
+        candidates: List<CandidateEvidence>,
+        wva: List<com.untangle.app.domain.model.WordsVsActionsItem>
+    ): com.untangle.app.domain.model.CounterEvidenceSummary {
+        val healthy = candidates.filter { it.severity == FlagSeverity.GREEN }
+            .take(3)
+            .map { "${it.speaker} (#${it.evidence.messageIndex}): \"${it.evidence.quote.take(90)}\"" }
+        val challenged = wva.filter { it.status == "consistent" }
+            .take(2)
+            .map { "${it.speaker} (#${it.claimIndex}) showed calmer follow-through afterwards." }
+        val uncertain = buildList {
+            if (candidates.size < 3) add("Fewer than 3 high-signal incidents extracted — intent remains tentative.")
+            add("Text logs do not capture voice tone, in-person body language, or offline phone calls.")
+        }
+        val alts = candidates.mapNotNull { it.evidence.innocentAlternative.takeIf { alt -> alt.isNotBlank() } }.distinct().take(2)
+        return com.untangle.app.domain.model.CounterEvidenceSummary(
+            claimsChallenged = challenged,
+            healthyCounterSignals = healthy,
+            uncertainOrInconclusive = uncertain,
+            alternativeInterpretations = alts
+        )
     }
 }

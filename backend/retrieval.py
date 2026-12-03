@@ -45,6 +45,15 @@ TOPIC_EPISODE_HINTS: dict[str, list[str]] = {
     "boundary": ["boundary_setting", "boundary_violation"],
     "respect": ["boundary_setting", "conflict_escalation"],
     "invalid": ["invalidation"],
+    "joke": ["conflict_escalation", "reassurance_support"],
+    "humiliat": ["conflict_escalation"],
+    "sensitive": ["conflict_escalation", "invalidation"],
+    "promise": ["words_actions_mismatch", "reciprocal_effort"],
+    "contradict": ["words_actions_mismatch"],
+    "action": ["words_actions_mismatch"],
+    "space": ["boundary_setting", "emotional_withdrawal"],
+    "genuine": ["repair_attempt", "guilt_induction"],
+    "pattern": ["blame_shifting", "guilt_induction", "emotional_withdrawal"],
 }
 
 

@@ -31,8 +31,9 @@ class BehaviorTaxonomyTest {
         assertEquals(BehaviorTaxonomy.PROTECTIVE_CONCERN_ID, sleepDrive)
 
         assertTrue(BehaviorTaxonomy.isDramaNonApology("Agr mre vja sy khein be kbe be hurt Howa houn to Dil sy mazrat"))
+        // Contextual rule: isolated conditional phrase is NOT automatically reclassified without context
         assertEquals(
-            "manip_guilt_tripping",
+            "accountability_genuine_repair",
             BehaviorTaxonomy.normalizeBehaviorId(
                 rawBehaviorId = "accountability_genuine_repair",
                 quote = "Agar kabhi hurt hua ho to dil se mazrat",
@@ -40,6 +41,44 @@ class BehaviorTaxonomyTest {
                 reasonBehindBehavior = ""
             )
         )
+        // Contextual classifier flags conditional martyr apology when paired with blame-shifting follow-up
+        val martyrCls = BehaviorTaxonomy.classifyMessageMultiLabel(
+            message = ChatMessage(2, "20/01/25 10:02", "B", "Agar kabhi hurt hua ho to dil se mazrat, ab nii disturb karunga"),
+            prevMessage = ChatMessage(1, "20/01/25 10:00", "A", "Mujhe bura laga"),
+            nextMessage = ChatMessage(3, "20/01/25 10:05", "B", "Sab tumhari galti hai, you overreact")
+        )
+        assertEquals("manip_guilt_tripping", martyrCls.primaryBehaviorId)
+
+        // Genuine ownership after conditional opener stays GREEN repair
+        val genuineCls = BehaviorTaxonomy.classifyMessageMultiLabel(
+            message = ChatMessage(2, "20/01/25 10:02", "B", "If I hurt you today, I was wrong and my mistake"),
+            prevMessage = ChatMessage(1, "20/01/25 10:00", "A", "You snapped at me earlier"),
+            nextMessage = ChatMessage(3, "20/01/25 10:05", "B", "Let's fix this calmly")
+        )
+        assertEquals("accountability_genuine_repair", genuineCls.primaryBehaviorId)
+    }
+
+    @Test
+    fun `offline five level analyzer builds snapshot cycles words vs actions and counter evidence`() {
+        val sample = listOf(
+            ChatMessage(1, "10/01/25 20:00", "A", "Please stop joking about my work."),
+            ChatMessage(2, "10/01/25 20:01", "B", "It was just a joke, why are you so sensitive?"),
+            ChatMessage(3, "10/01/25 20:10", "B", "I promise I care about your feelings and won't do it again."),
+            ChatMessage(4, "10/01/25 20:20", "B", "You keep making me act this way, always your fault."),
+            ChatMessage(5, "11/01/25 10:00", "A", "I'm swamped right now, let's talk tomorrow calmly.")
+        )
+        val report = com.untangle.app.domain.parser.LocalOfflineAnalyzer.analyze(
+            messages = sample,
+            personA = "A",
+            personB = "B",
+            lensId = "situationship"
+        )
+        assertEquals(5, report.coverageInfo.totalMessages)
+        assertEquals(100.0, report.coverageInfo.coveragePercent, 0.01)
+        assertTrue(report.hiddenBehaviors.isNotEmpty())
+        assertTrue(report.wordsVsActions.isNotEmpty())
+        assertTrue(report.keyMoments.isNotEmpty())
+        assertTrue(report.realityCheck.whatsHappening.isNotBlank())
     }
 
     @Test

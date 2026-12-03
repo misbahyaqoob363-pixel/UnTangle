@@ -189,6 +189,27 @@ object PdfReportGenerator {
             }
         }
 
+        if (report.wordsVsActions.isNotEmpty()) {
+            state.drawSectionHeading("5c. Words vs Actions & Recurring Cycles")
+            report.wordsVsActions.take(4).forEach { w ->
+                val bg = if (w.status == "consistent") MINT_BG else RED_BG
+                val border = if (w.status == "consistent") MINT else RED
+                state.drawNoticeBox(
+                    title = "${sanitize(w.speaker)} • ${w.status.uppercase()}",
+                    body = "Claim (#${w.claimIndex}): \"${sanitize(w.claimQuote)}\"\nFollow-through: ${sanitize(w.subsequentBehavior)}",
+                    borderColor = border,
+                    bgColor = bg
+                )
+            }
+            report.recurringCycles.take(2).forEach { c ->
+                state.drawKeyValueCard(
+                    sanitize("${c.patternName} (${c.occurrences}x)"),
+                    sanitize("${c.steps.joinToString(" -> ")}\n${c.summary}"),
+                    PURPLE
+                )
+            }
+        }
+
         // 8. Action Plan
         state.drawSectionHeading("6. Tailored Action Plan")
         drawActionSection(state, "For ${record.personA}", report.actionPlan.personA, PURPLE)
