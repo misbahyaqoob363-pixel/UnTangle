@@ -90,6 +90,15 @@ def _resolve_user_id(body_uid: str | None = None, header_uid: str | None = None)
     return (body_uid or header_uid or "default_user").strip() or "default_user"
 
 
+@app.get("/")
+def root():
+    return {
+        "ok": True,
+        "service": "UnTangle Relationship Intelligence Engine",
+        "health": "/api/health",
+    }
+
+
 @app.get("/api/health")
 def health():
     store = get_vector_store()
