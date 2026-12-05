@@ -238,7 +238,7 @@ def _job_to_progress(job: dict) -> dict:
         "report_id": job.get("report_id", ""),
         "error_detail": job.get("error_detail", ""),
         "reused": bool(job.get("reused", False)),
-        "diagnostics": list(job.get("diagnostics_json") or []),
+        "diagnostics": list(job.get("diagnostics") or []),
     }
 
 
