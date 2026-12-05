@@ -99,6 +99,7 @@ class JobProgressOut(BaseModel):
     report_id: str = ""
     error_detail: str = ""
     reused: bool = False
+    diagnostics: list[dict] = []
 
 
 def _resolve_user_id(body_uid: str | None = None, header_uid: str | None = None) -> str:
@@ -237,6 +238,7 @@ def _job_to_progress(job: dict) -> dict:
         "report_id": job.get("report_id", ""),
         "error_detail": job.get("error_detail", ""),
         "reused": bool(job.get("reused", False)),
+        "diagnostics": list(job.get("diagnostics_json") or []),
     }
 
 
