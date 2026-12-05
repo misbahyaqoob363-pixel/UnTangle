@@ -84,6 +84,21 @@ class Req(BaseModel):
     relationship_type: str = "situationship"
     context_note: str | None = None
     user_id: str | None = None
+    force_new: bool = False
+
+
+class JobProgressOut(BaseModel):
+    job_id: str = ""
+    status: str = "idle"
+    stage: str = "idle"
+    message: str = ""
+    percent: int = 0
+    total_messages: int = 0
+    total_batches: int = 0
+    completed_batches: int = 0
+    report_id: str = ""
+    error_detail: str = ""
+    reused: bool = False
 
 
 def _resolve_user_id(body_uid: str | None = None, header_uid: str | None = None) -> str:
@@ -209,9 +224,235 @@ def get_lenses():
     return LENSES
 
 
+def _job_to_progress(job: dict) -> dict:
+    return {
+        "job_id": job.get("id", ""),
+        "status": job.get("status", "idle"),
+        "stage": job.get("stage", "idle"),
+        "message": job.get("message", ""),
+        "percent": int(job.get("percent", 0)),
+        "total_messages": int(job.get("total_messages", 0)),
+        "total_batches": int(job.get("total_batches", 0)),
+        "completed_batches": int(job.get("completed_batches", 0)),
+        "report_id": job.get("report_id", ""),
+        "error_detail": job.get("error_detail", ""),
+        "reused": bool(job.get("reused", False)),
+    }
+
+
+def _execute_one_job_step(job_id: str, user_id: str, store) -> dict:
+    job = store.get_analysis_job(job_id)
+    if not job:
+        raise HTTPException(404, "Analysis job not found.")
+    if job.get("user_id") and job["user_id"] != user_id and job["user_id"] != "default_user":
+        raise HTTPException(403, "Access denied for this analysis job.")
+
+    status = job["status"]
+    if status in ("done", "expired"):
+        return _job_to_progress(job)
+    if status == "error":
+        if int(job.get("retry_count", 0)) >= 3:
+            return _job_to_progress(job)
+        # Allow safe retry on transient error if retries remain
+        store.update_analysis_job(job_id, status="queued", error_detail="", release_lease=True)
+
+    if not store.claim_analysis_job_step(job_id, lease_seconds=55):
+        refreshed = store.get_analysis_job(job_id) or job
+        return _job_to_progress(refreshed)
+
+    try:
+        up = store.get_upload(job["upload_id"])
+        if not up:
+            store.update_analysis_job(
+                job_id,
+                status="error",
+                stage="error",
+                percent=0,
+                message="Uploaded chat no longer available.",
+                error_detail="Upload not found (it may have been deleted).",
+            )
+            return _job_to_progress(store.get_analysis_job(job_id) or job)
+
+        na = job.get("name_a") or job["person_a"]
+        nb = job.get("name_b") or job["person_b"]
+        raw_msgs = [
+            {**m, "sender": na if m["sender"] == job["person_a"] else nb}
+            for m in up["messages"]
+            if m["sender"] in (job["person_a"], job["person_b"])
+        ]
+        indexed_messages = ai._build_indexed_messages(raw_msgs)
+        state = dict(job.get("state") or {})
+        emb_service = ai.GeminiEmbeddingService(store=store) if os.getenv("GEMINI_API_KEY") else None
+
+        if job["stage"] == "batches":
+            updated_state, batches_done = ai.run_job_batch_step(
+                indexed_messages=indexed_messages,
+                state=state,
+                person_a=na,
+                person_b=nb,
+                relationship_type=job["relationship_type"],
+                context_note=job.get("context_note", ""),
+                analysis_id=job_id,
+                user_id=job["user_id"],
+                store=store,
+                embedder=emb_service,
+                enable_embeddings=True,
+                max_batches_per_step=3,
+            )
+            done_b = int(updated_state.get("next_batch_idx", 0))
+            tot_b = max(1, int(job.get("total_batches", 1)))
+            if batches_done:
+                pct = 72
+                next_stage = "synthesis"
+                msg_out = "Batches & embeddings complete. Ready to synthesize 5-level insights..."
+            else:
+                pct = min(68, 12 + int((done_b / tot_b) * 56))
+                next_stage = "batches"
+                msg_out = f"Analyzed {done_b}/{tot_b} chronological batch(es)..."
+            store.update_analysis_job(
+                job_id,
+                status="running",
+                stage=next_stage,
+                percent=pct,
+                message=msg_out,
+                completed_batches=done_b,
+                state=updated_state,
+                diagnostics=updated_state.get("diagnostics", []),
+            )
+            return _job_to_progress(store.get_analysis_job(job_id) or job)
+
+        # Stage == "synthesis"
+        store.update_analysis_job(
+            job_id,
+            status="running",
+            stage="synthesis",
+            percent=82,
+            message="Synthesizing 5-level insights...",
+            release_lease=False,
+        )
+        rep, diags = ai.run_job_synthesis_step(
+            indexed_messages=indexed_messages,
+            state=state,
+            person_a=na,
+            person_b=nb,
+            relationship_type=job["relationship_type"],
+            context_note=job.get("context_note", ""),
+            analysis_id=job_id,
+            user_id=job["user_id"],
+            store=store,
+            embedder=emb_service,
+            enable_embeddings=True,
+        )
+        row = {
+            "id": job_id,
+            "user_id": job["user_id"],
+            "person_a": na,
+            "person_b": nb,
+            "relationship_type": job["relationship_type"],
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "report": rep.model_dump(),
+        }
+        store.save_analysis_report(row)
+        store.update_analysis_job(
+            job_id,
+            status="done",
+            stage="done",
+            percent=100,
+            message="Analysis complete!",
+            completed_batches=int(job.get("total_batches", 0)),
+            diagnostics=diags,
+            report_id=job_id,
+        )
+        return _job_to_progress(store.get_analysis_job(job_id) or job)
+    except HTTPException:
+        store.update_analysis_job(job_id, release_lease=True)
+        raise
+    except Exception as e:
+        retries = int(job.get("retry_count", 0)) + 1
+        err_txt = f"{type(e).__name__}: {str(e)[:280]}"
+        store.update_analysis_job(
+            job_id,
+            status="error",
+            stage="error" if retries >= 3 else job.get("stage", "batches"),
+            percent=int(job.get("percent", 0)),
+            message="Synthesis interrupted; safe retry available." if retries < 3 else "Analysis failed after retries.",
+            retry_count=retries,
+            error_detail=err_txt,
+        )
+        return _job_to_progress(store.get_analysis_job(job_id) or job)
+
+
 @app.get("/api/progress/{job_id}")
-def get_progress(job_id: str):
-    return JOB_PROGRESS.get(job_id, {"status": "idle", "message": "", "percent": 0})
+async def get_progress(job_id: str, advance: bool = False, x_user_id: str | None = Header(default=None)):
+    store = get_vector_store()
+    uid = _resolve_user_id(header_uid=x_user_id)
+    if advance:
+        return await run_in_threadpool(_execute_one_job_step, job_id, uid, store)
+    job = store.get_analysis_job(job_id)
+    if job is not None:
+        if job.get("user_id") and job["user_id"] != uid and job["user_id"] != "default_user":
+            raise HTTPException(403, "Access denied for this analysis job.")
+        return _job_to_progress(job)
+    return JOB_PROGRESS.get(job_id, {"job_id": job_id, "status": "idle", "stage": "idle", "message": "", "percent": 0})
+
+
+@app.post("/api/analyses/jobs")
+async def create_analysis_job(r: Req, x_user_id: str | None = Header(default=None)):
+    if not os.getenv("GEMINI_API_KEY"):
+        raise HTTPException(500, "GEMINI_API_KEY is not set. Add it to backend/.env or Vercel Environment Variables.")
+    user_id = _resolve_user_id(r.user_id, x_user_id)
+    store = get_vector_store()
+    up = store.get_upload(r.upload_id)
+    if not up:
+        raise HTTPException(404, "Upload not found (it may have been deleted).")
+    if up.get("user_id") and up["user_id"] != user_id and up["user_id"] != "default_user":
+        raise HTTPException(403, "Access denied for this upload.")
+    if r.person_a == r.person_b:
+        raise HTTPException(400, "Choose two different participants.")
+
+    na, nb = r.name_a or r.person_a, r.name_b or r.person_b
+    msgs = [
+        {**m, "sender": na if m["sender"] == r.person_a else nb}
+        for m in up["messages"]
+        if m["sender"] in (r.person_a, r.person_b)
+    ]
+    if len(msgs) < 10:
+        raise HTTPException(400, "Selected participants have fewer than 10 messages between them.")
+
+    job_id = str(uuid.uuid4())
+    initial_state = await run_in_threadpool(
+        ai.prepare_job_state,
+        msgs,
+        na,
+        nb,
+        r.relationship_type,
+        job_id=job_id,
+    )
+    job = store.create_or_reuse_analysis_job(
+        job_id=job_id,
+        user_id=user_id,
+        upload_id=r.upload_id,
+        person_a=r.person_a,
+        person_b=r.person_b,
+        name_a=na,
+        name_b=nb,
+        relationship_type=r.relationship_type,
+        context_note=r.context_note or "",
+        total_messages=len(msgs),
+        total_batches=len(initial_state.get("batch_specs") or []),
+        initial_state=initial_state,
+        force_new=r.force_new,
+    )
+    return _job_to_progress(job)
+
+
+@app.post("/api/analyses/jobs/{job_id}/step")
+async def step_analysis_job(job_id: str, x_user_id: str | None = Header(default=None)):
+    if not os.getenv("GEMINI_API_KEY"):
+        raise HTTPException(500, "GEMINI_API_KEY is not set.")
+    uid = _resolve_user_id(header_uid=x_user_id)
+    store = get_vector_store()
+    return await run_in_threadpool(_execute_one_job_step, job_id, uid, store)
 
 
 @app.post("/api/uploads")

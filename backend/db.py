@@ -114,6 +114,16 @@ class BaseVectorStore:
         self, content_hash: str, model_name: str, dimension: int, embedding_version: str, task_type: str
     ) -> list[float] | None: ...
 
+    def get_cached_embeddings_batch(
+        self, content_hashes: list[str], model_name: str, dimension: int, embedding_version: str, task_type: str
+    ) -> dict[str, list[float]]:
+        out: dict[str, list[float]] = {}
+        for h in content_hashes:
+            vec = self.get_cached_embedding(h, model_name, dimension, embedding_version, task_type)
+            if vec is not None:
+                out[h] = vec
+        return out
+
     def put_cached_embedding(
         self,
         content_hash: str,
@@ -124,6 +134,18 @@ class BaseVectorStore:
         embedding: list[float],
         token_estimate: int = 0,
     ) -> None: ...
+
+    def put_cached_embeddings_batch(self, rows: list[dict[str, Any]]) -> None:
+        for r in rows:
+            self.put_cached_embedding(
+                r["content_hash"],
+                r["model_name"],
+                r["dimension"],
+                r["embedding_version"],
+                r["task_type"],
+                r["embedding"],
+                int(r.get("token_estimate", 0)),
+            )
 
     def upsert_message_embeddings(self, rows: list[dict[str, Any]]) -> int: ...
 
@@ -271,6 +293,28 @@ class PostgresVectorStore(BaseVectorStore):
                 row = cur.fetchone()
                 return list(row[0]) if row else None
 
+    def get_cached_embeddings_batch(
+        self, content_hashes: list[str], model_name: str, dimension: int, embedding_version: str, task_type: str
+    ) -> dict[str, list[float]]:
+        if not content_hashes:
+            return {}
+        self.ensure_schema()
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT content_hash, embedding::float4[]
+                    FROM embedding_cache
+                    WHERE content_hash = ANY(%s)
+                      AND model_name = %s
+                      AND dimension = %s
+                      AND embedding_version = %s
+                      AND task_type = %s
+                    """,
+                    (list(content_hashes), model_name, dimension, embedding_version, task_type),
+                )
+                return {row[0]: list(row[1]) for row in cur.fetchall()}
+
     def put_cached_embedding(
         self,
         content_hash: str,
@@ -281,11 +325,39 @@ class PostgresVectorStore(BaseVectorStore):
         embedding: list[float],
         token_estimate: int = 0,
     ) -> None:
+        self.put_cached_embeddings_batch(
+            [
+                {
+                    "content_hash": content_hash,
+                    "model_name": model_name,
+                    "dimension": dimension,
+                    "embedding_version": embedding_version,
+                    "task_type": task_type,
+                    "embedding": embedding,
+                    "token_estimate": token_estimate,
+                }
+            ]
+        )
+
+    def put_cached_embeddings_batch(self, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
         self.ensure_schema()
-        vec = _validate_vector(embedding, self.expected_dim)
+        params = [
+            (
+                r["content_hash"],
+                r["model_name"],
+                int(r["dimension"]),
+                r["embedding_version"],
+                r["task_type"],
+                _validate_vector(r["embedding"], self.expected_dim),
+                int(r.get("token_estimate", 0)),
+            )
+            for r in rows
+        ]
         with self.pool.connection() as conn:
             with conn.cursor() as cur:
-                cur.execute(
+                cur.executemany(
                     """
                     INSERT INTO embedding_cache (
                         content_hash, model_name, dimension, embedding_version, task_type, embedding, token_estimate
@@ -293,185 +365,186 @@ class PostgresVectorStore(BaseVectorStore):
                     ON CONFLICT (content_hash, model_name, dimension, embedding_version, task_type)
                     DO NOTHING
                     """,
-                    (content_hash, model_name, dimension, embedding_version, task_type, vec, token_estimate),
+                    params,
                 )
 
     def upsert_message_embeddings(self, rows: list[dict[str, Any]]) -> int:
         if not rows:
             return 0
         self.ensure_schema()
-        inserted = 0
+        params = [
+            (
+                r["analysis_id"],
+                r["user_id"],
+                r["message_id"],
+                int(r["message_index"]),
+                r["sender_id"],
+                r.get("message_ts", ""),
+                r["message_text"],
+                r["content_hash"],
+                _validate_vector(r["embedding"], self.expected_dim),
+                r["embedding_model"],
+                int(r["embedding_dim"]),
+                r["embedding_version"],
+            )
+            for r in rows
+        ]
         with self.pool.connection() as conn:
             with conn.cursor() as cur:
-                for r in rows:
-                    vec = _validate_vector(r["embedding"], self.expected_dim)
-                    cur.execute(
-                        """
-                        INSERT INTO message_embeddings (
-                            analysis_id, user_id, message_id, message_index, sender_id,
-                            message_ts, message_text, content_hash, embedding,
-                            embedding_model, embedding_dim, embedding_version
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::vector, %s, %s, %s)
-                        ON CONFLICT (analysis_id, user_id, message_index, embedding_model, embedding_dim, embedding_version)
-                        DO UPDATE SET
-                            message_text = EXCLUDED.message_text,
-                            content_hash = EXCLUDED.content_hash,
-                            embedding = EXCLUDED.embedding
-                        """,
-                        (
-                            r["analysis_id"],
-                            r["user_id"],
-                            r["message_id"],
-                            int(r["message_index"]),
-                            r["sender_id"],
-                            r.get("message_ts", ""),
-                            r["message_text"],
-                            r["content_hash"],
-                            vec,
-                            r["embedding_model"],
-                            int(r["embedding_dim"]),
-                            r["embedding_version"],
-                        ),
-                    )
-                    inserted += 1
-        return inserted
+                cur.executemany(
+                    """
+                    INSERT INTO message_embeddings (
+                        analysis_id, user_id, message_id, message_index, sender_id,
+                        message_ts, message_text, content_hash, embedding,
+                        embedding_model, embedding_dim, embedding_version
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::vector, %s, %s, %s)
+                    ON CONFLICT (analysis_id, user_id, message_index, embedding_model, embedding_dim, embedding_version)
+                    DO UPDATE SET
+                        message_text = EXCLUDED.message_text,
+                        content_hash = EXCLUDED.content_hash,
+                        embedding = EXCLUDED.embedding
+                    """,
+                    params,
+                )
+        return len(rows)
 
     def upsert_context_embeddings(self, rows: list[dict[str, Any]]) -> int:
         if not rows:
             return 0
         self.ensure_schema()
-        inserted = 0
+        params = [
+            (
+                r["analysis_id"],
+                r["user_id"],
+                r["window_id"],
+                int(r["start_index"]),
+                int(r["end_index"]),
+                json.dumps(r.get("speakers", [])),
+                json.dumps(r.get("source_message_ids", [])),
+                r.get("start_ts", ""),
+                r.get("end_ts", ""),
+                r["context_text"],
+                r["content_hash"],
+                _validate_vector(r["embedding"], self.expected_dim),
+                r["embedding_model"],
+                int(r["embedding_dim"]),
+                r["embedding_version"],
+            )
+            for r in rows
+        ]
         with self.pool.connection() as conn:
             with conn.cursor() as cur:
-                for r in rows:
-                    vec = _validate_vector(r["embedding"], self.expected_dim)
-                    cur.execute(
-                        """
-                        INSERT INTO context_embeddings (
-                            analysis_id, user_id, window_id, start_index, end_index,
-                            speakers, source_message_ids, start_ts, end_ts, context_text,
-                            content_hash, embedding, embedding_model, embedding_dim, embedding_version
-                        ) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s, %s, %s::vector, %s, %s, %s)
-                        ON CONFLICT (analysis_id, user_id, window_id, embedding_model, embedding_dim, embedding_version)
-                        DO UPDATE SET
-                            context_text = EXCLUDED.context_text,
-                            content_hash = EXCLUDED.content_hash,
-                            embedding = EXCLUDED.embedding
-                        """,
-                        (
-                            r["analysis_id"],
-                            r["user_id"],
-                            r["window_id"],
-                            int(r["start_index"]),
-                            int(r["end_index"]),
-                            json.dumps(r.get("speakers", [])),
-                            json.dumps(r.get("source_message_ids", [])),
-                            r.get("start_ts", ""),
-                            r.get("end_ts", ""),
-                            r["context_text"],
-                            r["content_hash"],
-                            vec,
-                            r["embedding_model"],
-                            int(r["embedding_dim"]),
-                            r["embedding_version"],
-                        ),
-                    )
-                    inserted += 1
-        return inserted
+                cur.executemany(
+                    """
+                    INSERT INTO context_embeddings (
+                        analysis_id, user_id, window_id, start_index, end_index,
+                        speakers, source_message_ids, start_ts, end_ts, context_text,
+                        content_hash, embedding, embedding_model, embedding_dim, embedding_version
+                    ) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s, %s, %s::vector, %s, %s, %s)
+                    ON CONFLICT (analysis_id, user_id, window_id, embedding_model, embedding_dim, embedding_version)
+                    DO UPDATE SET
+                        context_text = EXCLUDED.context_text,
+                        content_hash = EXCLUDED.content_hash,
+                        embedding = EXCLUDED.embedding
+                    """,
+                    params,
+                )
+        return len(rows)
 
     def upsert_episode_embeddings(self, rows: list[dict[str, Any]]) -> int:
         if not rows:
             return 0
         self.ensure_schema()
-        inserted = 0
+        params = [
+            (
+                r["analysis_id"],
+                r["user_id"],
+                r["episode_id"],
+                r["episode_type"],
+                r["summary"],
+                json.dumps(r.get("tones", [])),
+                json.dumps(r.get("behaviors", [])),
+                float(r.get("confidence", 0.5)),
+                r.get("severity", "low"),
+                json.dumps(r.get("source_message_indices", [])),
+                json.dumps(r.get("timestamps", [])),
+                r.get("alternative_explanation", ""),
+                r["content_hash"],
+                _validate_vector(r["embedding"], self.expected_dim),
+                r["embedding_model"],
+                int(r["embedding_dim"]),
+                r["embedding_version"],
+            )
+            for r in rows
+        ]
         with self.pool.connection() as conn:
             with conn.cursor() as cur:
-                for r in rows:
-                    vec = _validate_vector(r["embedding"], self.expected_dim)
-                    cur.execute(
-                        """
-                        INSERT INTO episode_embeddings (
-                            analysis_id, user_id, episode_id, episode_type, summary,
-                            tones, behaviors, confidence, severity, source_message_indices,
-                            timestamps, alternative_explanation, content_hash, embedding,
-                            embedding_model, embedding_dim, embedding_version
-                        ) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s::vector, %s, %s, %s)
-                        ON CONFLICT (analysis_id, user_id, episode_id, embedding_model, embedding_dim, embedding_version)
-                        DO UPDATE SET
-                            summary = EXCLUDED.summary,
-                            tones = EXCLUDED.tones,
-                            behaviors = EXCLUDED.behaviors,
-                            confidence = EXCLUDED.confidence,
-                            embedding = EXCLUDED.embedding
-                        """,
-                        (
-                            r["analysis_id"],
-                            r["user_id"],
-                            r["episode_id"],
-                            r["episode_type"],
-                            r["summary"],
-                            json.dumps(r.get("tones", [])),
-                            json.dumps(r.get("behaviors", [])),
-                            float(r.get("confidence", 0.5)),
-                            r.get("severity", "low"),
-                            json.dumps(r.get("source_message_indices", [])),
-                            json.dumps(r.get("timestamps", [])),
-                            r.get("alternative_explanation", ""),
-                            r["content_hash"],
-                            vec,
-                            r["embedding_model"],
-                            int(r["embedding_dim"]),
-                            r["embedding_version"],
-                        ),
-                    )
-                    inserted += 1
-        return inserted
+                cur.executemany(
+                    """
+                    INSERT INTO episode_embeddings (
+                        analysis_id, user_id, episode_id, episode_type, summary,
+                        tones, behaviors, confidence, severity, source_message_indices,
+                        timestamps, alternative_explanation, content_hash, embedding,
+                        embedding_model, embedding_dim, embedding_version
+                    ) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s::vector, %s, %s, %s)
+                    ON CONFLICT (analysis_id, user_id, episode_id, embedding_model, embedding_dim, embedding_version)
+                    DO UPDATE SET
+                        summary = EXCLUDED.summary,
+                        tones = EXCLUDED.tones,
+                        behaviors = EXCLUDED.behaviors,
+                        confidence = EXCLUDED.confidence,
+                        embedding = EXCLUDED.embedding
+                    """,
+                    params,
+                )
+        return len(rows)
 
     def upsert_verified_findings(self, rows: list[dict[str, Any]]) -> int:
         if not rows:
             return 0
         self.ensure_schema()
-        inserted = 0
+        params = [
+            (
+                r["analysis_id"],
+                r["user_id"],
+                r["finding_id"],
+                r["speaker"],
+                json.dumps(r.get("tones", [])),
+                json.dumps(r.get("behaviors", [])),
+                r["classification_id"],
+                r["classification_label"],
+                r.get("severity", "none"),
+                float(r.get("confidence", 0.5)),
+                r["quote"],
+                int(r["message_index"]),
+                r.get("message_ts", ""),
+                r.get("reason_behind_behavior", ""),
+                r.get("innocent_alternative", ""),
+                bool(r.get("is_protective", False)),
+                bool(r.get("verified", True)),
+            )
+            for r in rows
+        ]
         with self.pool.connection() as conn:
             with conn.cursor() as cur:
-                for r in rows:
-                    cur.execute(
-                        """
-                        INSERT INTO verified_findings (
-                            analysis_id, user_id, finding_id, speaker, tones, behaviors,
-                            classification_id, classification_label, severity, confidence,
-                            quote, message_index, message_ts, reason_behind_behavior,
-                            innocent_alternative, is_protective, verified
-                        ) VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (analysis_id, user_id, finding_id)
-                        DO UPDATE SET
-                            tones = EXCLUDED.tones,
-                            behaviors = EXCLUDED.behaviors,
-                            confidence = EXCLUDED.confidence,
-                            verified = EXCLUDED.verified
-                        """,
-                        (
-                            r["analysis_id"],
-                            r["user_id"],
-                            r["finding_id"],
-                            r["speaker"],
-                            json.dumps(r.get("tones", [])),
-                            json.dumps(r.get("behaviors", [])),
-                            r["classification_id"],
-                            r["classification_label"],
-                            r.get("severity", "none"),
-                            float(r.get("confidence", 0.5)),
-                            r["quote"],
-                            int(r["message_index"]),
-                            r.get("message_ts", ""),
-                            r.get("reason_behind_behavior", ""),
-                            r.get("innocent_alternative", ""),
-                            bool(r.get("is_protective", False)),
-                            bool(r.get("verified", True)),
-                        ),
-                    )
-                    inserted += 1
-        return inserted
+                cur.executemany(
+                    """
+                    INSERT INTO verified_findings (
+                        analysis_id, user_id, finding_id, speaker, tones, behaviors,
+                        classification_id, classification_label, severity, confidence,
+                        quote, message_index, message_ts, reason_behind_behavior,
+                        innocent_alternative, is_protective, verified
+                    ) VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (analysis_id, user_id, finding_id)
+                    DO UPDATE SET
+                        tones = EXCLUDED.tones,
+                        behaviors = EXCLUDED.behaviors,
+                        confidence = EXCLUDED.confidence,
+                        verified = EXCLUDED.verified
+                    """,
+                    params,
+                )
+        return len(rows)
 
     def search_messages(
         self,
@@ -1064,6 +1137,239 @@ class PostgresVectorStore(BaseVectorStore):
                 cur.execute("DELETE FROM profiles WHERE LOWER(email) = %s", (clean_email,))
         return {"success": True}
 
+    def create_or_reuse_analysis_job(
+        self,
+        *,
+        job_id: str,
+        user_id: str,
+        upload_id: str,
+        person_a: str,
+        person_b: str,
+        name_a: str,
+        name_b: str,
+        relationship_type: str,
+        context_note: str,
+        total_messages: int,
+        total_batches: int,
+        initial_state: dict[str, Any],
+        force_new: bool = False,
+    ) -> dict[str, Any]:
+        self.ensure_schema()
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                if not force_new:
+                    cur.execute(
+                        """
+                        SELECT id, status, stage, percent, message, total_messages, total_batches,
+                               completed_batches, retry_count, state_json, diagnostics_json, report_id,
+                               error_detail, created_at, updated_at, expires_at
+                        FROM analysis_jobs
+                        WHERE user_id = %s
+                          AND upload_id = %s
+                          AND person_a = %s
+                          AND person_b = %s
+                          AND relationship_type = %s
+                          AND status IN ('queued', 'running', 'done')
+                          AND expires_at > NOW()
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        (user_id, upload_id, person_a, person_b, relationship_type),
+                    )
+                    existing = cur.fetchone()
+                    if existing:
+                        return {
+                            "reused": True,
+                            "id": existing[0],
+                            "user_id": user_id,
+                            "upload_id": upload_id,
+                            "person_a": person_a,
+                            "person_b": person_b,
+                            "name_a": name_a,
+                            "name_b": name_b,
+                            "relationship_type": relationship_type,
+                            "context_note": context_note,
+                            "status": existing[1],
+                            "stage": existing[2],
+                            "percent": int(existing[3]),
+                            "message": existing[4],
+                            "total_messages": int(existing[5]),
+                            "total_batches": int(existing[6]),
+                            "completed_batches": int(existing[7]),
+                            "retry_count": int(existing[8]),
+                            "state": existing[9] if isinstance(existing[9], dict) else json.loads(existing[9] or "{}"),
+                            "diagnostics": existing[10] if isinstance(existing[10], list) else json.loads(existing[10] or "[]"),
+                            "report_id": existing[11] or "",
+                            "error_detail": existing[12] or "",
+                        }
+
+                cur.execute(
+                    """
+                    INSERT INTO analysis_jobs (
+                        id, user_id, upload_id, person_a, person_b, name_a, name_b,
+                        relationship_type, context_note, status, stage, percent, message,
+                        total_messages, total_batches, completed_batches, state_json, diagnostics_json
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'queued', 'batches', 8, %s, %s, %s, 0, %s::jsonb, '[]'::jsonb)
+                    """,
+                    (
+                        job_id,
+                        user_id,
+                        upload_id,
+                        person_a,
+                        person_b,
+                        name_a,
+                        name_b,
+                        relationship_type,
+                        context_note,
+                        f"Queued {total_batches} chronological batch(es) ({total_messages} messages)...",
+                        int(total_messages),
+                        int(total_batches),
+                        json.dumps(initial_state, ensure_ascii=False),
+                    ),
+                )
+        return {
+            "reused": False,
+            "id": job_id,
+            "user_id": user_id,
+            "upload_id": upload_id,
+            "person_a": person_a,
+            "person_b": person_b,
+            "name_a": name_a,
+            "name_b": name_b,
+            "relationship_type": relationship_type,
+            "context_note": context_note,
+            "status": "queued",
+            "stage": "batches",
+            "percent": 8,
+            "message": f"Queued {total_batches} chronological batch(es) ({total_messages} messages)...",
+            "total_messages": total_messages,
+            "total_batches": total_batches,
+            "completed_batches": 0,
+            "retry_count": 0,
+            "state": initial_state,
+            "diagnostics": [],
+            "report_id": "",
+            "error_detail": "",
+        }
+
+    def get_analysis_job(self, job_id: str) -> dict[str, Any] | None:
+        self.ensure_schema()
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, user_id, upload_id, person_a, person_b, name_a, name_b,
+                           relationship_type, context_note, status, stage, percent, message,
+                           total_messages, total_batches, completed_batches, retry_count,
+                           state_json, diagnostics_json, report_id, error_detail,
+                           (expires_at <= NOW()) AS is_expired,
+                           (lease_until IS NOT NULL AND lease_until > NOW()) AS has_active_lease
+                    FROM analysis_jobs WHERE id = %s LIMIT 1
+                    """,
+                    (job_id,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                status = row[9]
+                is_expired = bool(row[21])
+                if is_expired and status in ("queued", "running"):
+                    status = "expired"
+                    cur.execute(
+                        "UPDATE analysis_jobs SET status = 'expired', stage = 'expired', message = 'Job expired before completion.', updated_at = NOW() WHERE id = %s",
+                        (job_id,),
+                    )
+                return {
+                    "id": row[0],
+                    "user_id": row[1],
+                    "upload_id": row[2],
+                    "person_a": row[3],
+                    "person_b": row[4],
+                    "name_a": row[5] or row[3],
+                    "name_b": row[6] or row[4],
+                    "relationship_type": row[7],
+                    "context_note": row[8] or "",
+                    "status": status,
+                    "stage": row[10],
+                    "percent": int(row[11]),
+                    "message": row[12] or "",
+                    "total_messages": int(row[13]),
+                    "total_batches": int(row[14]),
+                    "completed_batches": int(row[15]),
+                    "retry_count": int(row[16]),
+                    "state": row[17] if isinstance(row[17], dict) else json.loads(row[17] or "{}"),
+                    "diagnostics": row[18] if isinstance(row[18], list) else json.loads(row[18] or "[]"),
+                    "report_id": row[19] or "",
+                    "error_detail": row[20] or "",
+                    "has_active_lease": bool(row[22]),
+                }
+
+    def claim_analysis_job_step(self, job_id: str, lease_seconds: int = 55) -> bool:
+        self.ensure_schema()
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE analysis_jobs
+                    SET status = 'running',
+                        lease_until = NOW() + (%s || ' seconds')::interval,
+                        updated_at = NOW()
+                    WHERE id = %s
+                      AND status IN ('queued', 'running')
+                      AND expires_at > NOW()
+                      AND (lease_until IS NULL OR lease_until <= NOW())
+                    RETURNING id
+                    """,
+                    (str(int(lease_seconds)), job_id),
+                )
+                return cur.fetchone() is not None
+
+    def update_analysis_job(
+        self,
+        job_id: str,
+        *,
+        status: str | None = None,
+        stage: str | None = None,
+        percent: int | None = None,
+        message: str | None = None,
+        completed_batches: int | None = None,
+        retry_count: int | None = None,
+        state: dict[str, Any] | None = None,
+        diagnostics: list[dict[str, Any]] | None = None,
+        report_id: str | None = None,
+        error_detail: str | None = None,
+        release_lease: bool = True,
+    ) -> None:
+        self.ensure_schema()
+        sets = ["updated_at = NOW()"]
+        params: list[Any] = []
+        if status is not None:
+            sets.append("status = %s"); params.append(status)
+        if stage is not None:
+            sets.append("stage = %s"); params.append(stage)
+        if percent is not None:
+            sets.append("percent = %s"); params.append(int(percent))
+        if message is not None:
+            sets.append("message = %s"); params.append(message)
+        if completed_batches is not None:
+            sets.append("completed_batches = %s"); params.append(int(completed_batches))
+        if retry_count is not None:
+            sets.append("retry_count = %s"); params.append(int(retry_count))
+        if state is not None:
+            sets.append("state_json = %s::jsonb"); params.append(json.dumps(state, ensure_ascii=False))
+        if diagnostics is not None:
+            sets.append("diagnostics_json = %s::jsonb"); params.append(json.dumps(diagnostics, ensure_ascii=False))
+        if report_id is not None:
+            sets.append("report_id = %s"); params.append(report_id)
+        if error_detail is not None:
+            sets.append("error_detail = %s"); params.append(error_detail)
+        if release_lease:
+            sets.append("lease_until = NULL")
+        params.append(job_id)
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(f"UPDATE analysis_jobs SET {', '.join(sets)} WHERE id = %s", tuple(params))
+
 
 class LocalSqliteVectorStore(BaseVectorStore):
     """Local SQLite + NumPy cosine fallback implementing identical isolation, dedup, and vector semantics."""
@@ -1233,7 +1539,82 @@ class LocalSqliteVectorStore(BaseVectorStore):
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
                 );
+
+                CREATE TABLE IF NOT EXISTS analysis_jobs (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL DEFAULT 'default_user',
+                    upload_id TEXT NOT NULL,
+                    person_a TEXT NOT NULL,
+                    person_b TEXT NOT NULL,
+                    name_a TEXT DEFAULT '',
+                    name_b TEXT DEFAULT '',
+                    relationship_type TEXT DEFAULT 'situationship',
+                    context_note TEXT DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    stage TEXT NOT NULL DEFAULT 'queued',
+                    percent INTEGER NOT NULL DEFAULT 5,
+                    message TEXT DEFAULT '',
+                    total_messages INTEGER DEFAULT 0,
+                    total_batches INTEGER DEFAULT 0,
+                    completed_batches INTEGER DEFAULT 0,
+                    retry_count INTEGER DEFAULT 0,
+                    state_json TEXT DEFAULT '{}',
+                    diagnostics_json TEXT DEFAULT '[]',
+                    report_id TEXT DEFAULT '',
+                    error_detail TEXT DEFAULT '',
+                    lease_until REAL,
+                    expires_at REAL NOT NULL,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
                 """
+            )
+
+    def get_cached_embeddings_batch(
+        self, content_hashes: list[str], model_name: str, dimension: int, embedding_version: str, task_type: str
+    ) -> dict[str, list[float]]:
+        if not content_hashes:
+            return {}
+        out: dict[str, list[float]] = {}
+        with self._lock, self._conn() as conn:
+            for start in range(0, len(content_hashes), 250):
+                chunk = content_hashes[start : start + 250]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"""
+                    SELECT content_hash, embedding_json FROM embedding_cache
+                    WHERE content_hash IN ({placeholders})
+                      AND model_name=? AND dimension=? AND embedding_version=? AND task_type=?
+                    """,
+                    (*chunk, model_name, dimension, embedding_version, task_type),
+                ).fetchall()
+                for row in rows:
+                    out[row["content_hash"]] = json.loads(row["embedding_json"])
+        return out
+
+    def put_cached_embeddings_batch(self, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
+        params = [
+            (
+                r["content_hash"],
+                r["model_name"],
+                int(r["dimension"]),
+                r["embedding_version"],
+                r["task_type"],
+                json.dumps(_validate_vector(r["embedding"], self.expected_dim)),
+                int(r.get("token_estimate", 0)),
+            )
+            for r in rows
+        ]
+        with self._lock, self._conn() as conn:
+            conn.executemany(
+                """
+                INSERT OR IGNORE INTO embedding_cache
+                (content_hash, model_name, dimension, embedding_version, task_type, embedding_json, token_estimate)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                params,
             )
 
     def get_cached_embedding(
@@ -1851,6 +2232,207 @@ class LocalSqliteVectorStore(BaseVectorStore):
         with self._lock, self._conn() as conn:
             conn.execute("DELETE FROM profiles WHERE LOWER(email)=?", (clean_email,))
         return {"success": True}
+
+    def create_or_reuse_analysis_job(
+        self,
+        *,
+        job_id: str,
+        user_id: str,
+        upload_id: str,
+        person_a: str,
+        person_b: str,
+        name_a: str,
+        name_b: str,
+        relationship_type: str,
+        context_note: str,
+        total_messages: int,
+        total_batches: int,
+        initial_state: dict[str, Any],
+        force_new: bool = False,
+    ) -> dict[str, Any]:
+        import time as _t
+
+        now = _t.time()
+        expires = now + 1800.0
+        with self._lock, self._conn() as conn:
+            if not force_new:
+                row = conn.execute(
+                    """
+                    SELECT id, status, stage, percent, message, total_messages, total_batches,
+                           completed_batches, retry_count, state_json, diagnostics_json, report_id, error_detail
+                    FROM analysis_jobs
+                    WHERE user_id=? AND upload_id=? AND person_a=? AND person_b=? AND relationship_type=?
+                      AND status IN ('queued', 'running', 'done') AND expires_at > ?
+                    ORDER BY created_at DESC LIMIT 1
+                    """,
+                    (user_id, upload_id, person_a, person_b, relationship_type, now),
+                ).fetchone()
+                if row:
+                    return {
+                        "reused": True,
+                        "id": row["id"],
+                        "user_id": user_id,
+                        "upload_id": upload_id,
+                        "person_a": person_a,
+                        "person_b": person_b,
+                        "name_a": name_a,
+                        "name_b": name_b,
+                        "relationship_type": relationship_type,
+                        "context_note": context_note,
+                        "status": row["status"],
+                        "stage": row["stage"],
+                        "percent": int(row["percent"]),
+                        "message": row["message"] or "",
+                        "total_messages": int(row["total_messages"]),
+                        "total_batches": int(row["total_batches"]),
+                        "completed_batches": int(row["completed_batches"]),
+                        "retry_count": int(row["retry_count"]),
+                        "state": json.loads(row["state_json"] or "{}"),
+                        "diagnostics": json.loads(row["diagnostics_json"] or "[]"),
+                        "report_id": row["report_id"] or "",
+                        "error_detail": row["error_detail"] or "",
+                    }
+            msg_init = f"Queued {total_batches} chronological batch(es) ({total_messages} messages)..."
+            conn.execute(
+                """
+                INSERT INTO analysis_jobs (
+                    id, user_id, upload_id, person_a, person_b, name_a, name_b,
+                    relationship_type, context_note, status, stage, percent, message,
+                    total_messages, total_batches, completed_batches, state_json, diagnostics_json, expires_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'batches', 8, ?, ?, ?, 0, ?, '[]', ?)
+                """,
+                (
+                    job_id, user_id, upload_id, person_a, person_b, name_a, name_b,
+                    relationship_type, context_note, msg_init, int(total_messages), int(total_batches),
+                    json.dumps(initial_state, ensure_ascii=False), expires,
+                ),
+            )
+        return {
+            "reused": False,
+            "id": job_id,
+            "user_id": user_id,
+            "upload_id": upload_id,
+            "person_a": person_a,
+            "person_b": person_b,
+            "name_a": name_a,
+            "name_b": name_b,
+            "relationship_type": relationship_type,
+            "context_note": context_note,
+            "status": "queued",
+            "stage": "batches",
+            "percent": 8,
+            "message": f"Queued {total_batches} chronological batch(es) ({total_messages} messages)...",
+            "total_messages": total_messages,
+            "total_batches": total_batches,
+            "completed_batches": 0,
+            "retry_count": 0,
+            "state": initial_state,
+            "diagnostics": [],
+            "report_id": "",
+            "error_detail": "",
+        }
+
+    def get_analysis_job(self, job_id: str) -> dict[str, Any] | None:
+        import time as _t
+
+        now = _t.time()
+        with self._lock, self._conn() as conn:
+            row = conn.execute("SELECT * FROM analysis_jobs WHERE id=?", (job_id,)).fetchone()
+            if not row:
+                return None
+            status = row["status"]
+            if float(row["expires_at"]) <= now and status in ("queued", "running"):
+                status = "expired"
+                conn.execute("UPDATE analysis_jobs SET status='expired', stage='expired', message='Job expired.' WHERE id=?", (job_id,))
+            return {
+                "id": row["id"],
+                "user_id": row["user_id"],
+                "upload_id": row["upload_id"],
+                "person_a": row["person_a"],
+                "person_b": row["person_b"],
+                "name_a": row["name_a"] or row["person_a"],
+                "name_b": row["name_b"] or row["person_b"],
+                "relationship_type": row["relationship_type"],
+                "context_note": row["context_note"] or "",
+                "status": status,
+                "stage": row["stage"],
+                "percent": int(row["percent"]),
+                "message": row["message"] or "",
+                "total_messages": int(row["total_messages"]),
+                "total_batches": int(row["total_batches"]),
+                "completed_batches": int(row["completed_batches"]),
+                "retry_count": int(row["retry_count"]),
+                "state": json.loads(row["state_json"] or "{}"),
+                "diagnostics": json.loads(row["diagnostics_json"] or "[]"),
+                "report_id": row["report_id"] or "",
+                "error_detail": row["error_detail"] or "",
+                "has_active_lease": bool(row["lease_until"] and float(row["lease_until"]) > now),
+            }
+
+    def claim_analysis_job_step(self, job_id: str, lease_seconds: int = 55) -> bool:
+        import time as _t
+
+        now = _t.time()
+        with self._lock, self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT id FROM analysis_jobs
+                WHERE id=? AND status IN ('queued', 'running') AND expires_at > ?
+                  AND (lease_until IS NULL OR lease_until <= ?)
+                """,
+                (job_id, now, now),
+            ).fetchone()
+            if not row:
+                return False
+            conn.execute(
+                "UPDATE analysis_jobs SET status='running', lease_until=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (now + float(lease_seconds), job_id),
+            )
+            return True
+
+    def update_analysis_job(
+        self,
+        job_id: str,
+        *,
+        status: str | None = None,
+        stage: str | None = None,
+        percent: int | None = None,
+        message: str | None = None,
+        completed_batches: int | None = None,
+        retry_count: int | None = None,
+        state: dict[str, Any] | None = None,
+        diagnostics: list[dict[str, Any]] | None = None,
+        report_id: str | None = None,
+        error_detail: str | None = None,
+        release_lease: bool = True,
+    ) -> None:
+        sets = ["updated_at=CURRENT_TIMESTAMP"]
+        params: list[Any] = []
+        if status is not None:
+            sets.append("status=?"); params.append(status)
+        if stage is not None:
+            sets.append("stage=?"); params.append(stage)
+        if percent is not None:
+            sets.append("percent=?"); params.append(int(percent))
+        if message is not None:
+            sets.append("message=?"); params.append(message)
+        if completed_batches is not None:
+            sets.append("completed_batches=?"); params.append(int(completed_batches))
+        if retry_count is not None:
+            sets.append("retry_count=?"); params.append(int(retry_count))
+        if state is not None:
+            sets.append("state_json=?"); params.append(json.dumps(state, ensure_ascii=False))
+        if diagnostics is not None:
+            sets.append("diagnostics_json=?"); params.append(json.dumps(diagnostics, ensure_ascii=False))
+        if report_id is not None:
+            sets.append("report_id=?"); params.append(report_id)
+        if error_detail is not None:
+            sets.append("error_detail=?"); params.append(error_detail)
+        if release_lease:
+            sets.append("lease_until=NULL")
+        params.append(job_id)
+        with self._lock, self._conn() as conn:
+            conn.execute(f"UPDATE analysis_jobs SET {', '.join(sets)} WHERE id=?", tuple(params))
 
 
 _STORE_INSTANCE: BaseVectorStore | None = None

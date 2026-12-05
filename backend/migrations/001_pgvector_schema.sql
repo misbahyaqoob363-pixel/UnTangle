@@ -209,6 +209,36 @@ CREATE TABLE IF NOT EXISTS chat_uploads (
 );
 CREATE INDEX IF NOT EXISTS idx_chat_uploads_user ON chat_uploads (user_id, created_at DESC);
 
+-- Durable persistent analysis job state machine (serverless-safe stepped execution)
+CREATE TABLE IF NOT EXISTS analysis_jobs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT 'default_user',
+    upload_id TEXT NOT NULL,
+    person_a TEXT NOT NULL,
+    person_b TEXT NOT NULL,
+    name_a TEXT NOT NULL DEFAULT '',
+    name_b TEXT NOT NULL DEFAULT '',
+    relationship_type TEXT NOT NULL DEFAULT 'situationship',
+    context_note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'queued',
+    stage TEXT NOT NULL DEFAULT 'queued',
+    percent INT NOT NULL DEFAULT 5,
+    message TEXT NOT NULL DEFAULT 'Queued for analysis...',
+    total_messages INT NOT NULL DEFAULT 0,
+    total_batches INT NOT NULL DEFAULT 0,
+    completed_batches INT NOT NULL DEFAULT 0,
+    retry_count INT NOT NULL DEFAULT 0,
+    state_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    diagnostics_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    report_id TEXT NOT NULL DEFAULT '',
+    error_detail TEXT NOT NULL DEFAULT '',
+    lease_until TIMESTAMPTZ,
+    expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 minutes'),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_analysis_jobs_lookup ON analysis_jobs (user_id, upload_id, status, created_at DESC);
+
 INSERT INTO schema_migrations (version, description)
 VALUES ('001_pgvector_schema', 'Initial pgvector 3-level embeddings, verified findings, and hybrid search indexes')
 ON CONFLICT (version) DO NOTHING;

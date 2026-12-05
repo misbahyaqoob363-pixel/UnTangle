@@ -274,6 +274,24 @@ class RealityCheck(BaseModel):
     what_to_watch_next: list[str] = Field(default_factory=list)
 
 
+class SynthesisCoreOutput(BaseModel):
+    """Lean Pass C Gemini synthesis schema keeping structured-output grammar states small & fast."""
+
+    headline_verdict: str = ""
+    relationship_snapshot: RelationshipSnapshot = Field(default_factory=RelationshipSnapshot)
+    person_a_profile: PersonProfileV2 = Field(default_factory=PersonProfileV2)
+    person_b_profile: PersonProfileV2 = Field(default_factory=PersonProfileV2)
+    dynamics: RelationshipDynamics = Field(default_factory=RelationshipDynamics)
+    lens_insights: list[LensInsightItem] = Field(default_factory=list)
+    risk_screen: RiskScreen = Field(default_factory=RiskScreen)
+    action_plan: ActionPlanV2 = Field(default_factory=ActionPlanV2)
+    reality_check: RealityCheck = Field(default_factory=RealityCheck)
+    limitations: str = (
+        "AI-generated indicative assessment, not a scientifically validated measurement or clinical diagnosis. "
+        "Text chats cannot reveal voice tone, phone calls, in-person interactions, or uncaptured context."
+    )
+
+
 # -------------------------------------------------------------
 # MASTER REPORT SCHEMA (V2 with 5-level intelligence + RAG fields)
 # -------------------------------------------------------------

@@ -475,3 +475,122 @@ def test_auth_profiles_and_password_rules(tmp_path):
     reset_vector_store_for_tests(None)
 
 
+def test_stepped_durable_job_flow_and_schema_fallback(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    import main as app_main
+    import ai as ai_engine
+    import schemas as sc
+    from db import reset_vector_store_for_tests
+
+    local_store = LocalSqliteVectorStore(db_path=tmp_path / "jobs_vectors.db", expected_dim=768)
+    reset_vector_store_for_tests(local_store)
+    monkeypatch.setattr(app_main, "DATA", tmp_path)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-present")
+
+    fake_embedder = GeminiEmbeddingService(store=local_store, client_factory=lambda: FakeGenAIClient(dim=768))
+    monkeypatch.setattr(ai_engine, "GeminiEmbeddingService", lambda store=None, **kw: fake_embedder)
+
+    class FakeStepGenAIClient(FakeGenAIClient):
+        def __init__(self):
+            super().__init__(dim=768)
+            self.saw_schema_400 = False
+            self.recovered_json_fallback = False
+
+        def generate_content(self, *, model: str, contents: str, config=None):
+            schema = getattr(config, "response_schema", None)
+            if schema is sc.SynthesisCoreOutput:
+                self.saw_schema_400 = True
+                raise RuntimeError(
+                    "400 INVALID_ARGUMENT: The specified schema produces a constraint that has too many states for serving."
+                )
+            if schema is sc.ChunkBehaviorEvents:
+                txt = sc.ChunkBehaviorEvents(events=[], section_summary="Supportive check-in.").model_dump_json()
+            else:
+                self.recovered_json_fallback = True
+                txt = sc.SynthesisCoreOutput(
+                    headline_verdict="Grounded supportive dynamic with one clear check-in.",
+                    limitations="Sample excerpt only.",
+                ).model_dump_json()
+            return SimpleNamespace(
+                text=txt,
+                usage_metadata=SimpleNamespace(prompt_token_count=120, candidates_token_count=45),
+            )
+
+    fake_llm_client = FakeStepGenAIClient()
+    monkeypatch.setattr(ai_engine, "_client", lambda timeout_sec=42.0: fake_llm_client)
+
+    client = TestClient(app_main.app)
+    chat_bytes = (
+        "12/05/2025, 09:00 - Aisha: Hey!\n"
+        "12/05/2025, 09:01 - Zara: Hi!\n"
+        "12/05/2025, 09:02 - Aisha: How is exam prep?\n"
+        "12/05/2025, 09:03 - Zara: Almost done\n"
+        "12/05/2025, 09:04 - Aisha: Eat something healthy!\n"
+        "12/05/2025, 09:05 - Zara: Will do\n"
+        "12/05/2025, 09:06 - Aisha: Sleep on time\n"
+        "12/05/2025, 09:07 - Zara: Okay!\n"
+        "12/05/2025, 09:08 - Aisha: Good luck\n"
+        "12/05/2025, 09:09 - Zara: Thank you!\n"
+        "12/05/2025, 09:10 - Aisha: Text me once done\n"
+        "12/05/2025, 09:11 - Zara: Definitely will\n"
+    ).encode("utf-8")
+
+    r_up = client.post(
+        "/api/uploads",
+        files={"file": ("chat.txt", chat_bytes, "text/plain")},
+        headers={"X-User-Id": "user_jobs"},
+    )
+    assert r_up.status_code == 200
+    up_id = r_up.json()["upload_id"]
+
+    job_req = {
+        "upload_id": up_id,
+        "person_a": "Aisha",
+        "person_b": "Zara",
+        "relationship_type": "friends",
+    }
+    r_job = client.post("/api/analyses/jobs", json=job_req, headers={"X-User-Id": "user_jobs"})
+    assert r_job.status_code == 200
+    job = r_job.json()
+    job_id = job["job_id"]
+    assert job_id
+    assert job["reused"] is False
+
+    # Duplicate request for same upload/participants reuses existing active/completed job
+    r_dup = client.post("/api/analyses/jobs", json=job_req, headers={"X-User-Id": "user_jobs"})
+    assert r_dup.status_code == 200
+    assert r_dup.json()["job_id"] == job_id
+    assert r_dup.json()["reused"] is True
+
+    prev_pct = job["percent"]
+    steps = 0
+    while job["status"] not in ("done", "error", "expired") and steps < 10:
+        steps += 1
+        r_step = client.post(f"/api/analyses/jobs/{job_id}/step", headers={"X-User-Id": "user_jobs"})
+        assert r_step.status_code == 200
+        job = r_step.json()
+        assert job["percent"] >= prev_pct
+        prev_pct = job["percent"]
+
+    assert job["status"] == "done"
+    assert job["percent"] == 100
+    report_id = job["report_id"]
+    assert report_id
+
+    r_prog = client.get(f"/api/progress/{job_id}", headers={"X-User-Id": "user_jobs"})
+    assert r_prog.status_code == 200
+    assert r_prog.json()["status"] == "done"
+    assert r_prog.json()["report_id"] == report_id
+
+    r_detail = client.get(f"/api/analyses/{report_id}", headers={"X-User-Id": "user_jobs"})
+    assert r_detail.status_code == 200
+    detail = r_detail.json()
+    assert detail["id"] == report_id
+    assert detail["report"]["headline_verdict"] == "Grounded supportive dynamic with one clear check-in."
+
+    assert fake_llm_client.saw_schema_400 is True
+    assert fake_llm_client.recovered_json_fallback is True
+    reset_vector_store_for_tests(None)
+
+
+

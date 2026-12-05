@@ -165,14 +165,31 @@ class GeminiEmbeddingService:
         seen_batch_hashes: dict[str, list[int]] = {}
         cache_hits = 0
 
-        for idx, raw_text in enumerate(texts):
+        normalized_items: list[tuple[str, str]] = []
+        hashes_to_check: list[str] = []
+        for raw_text in texts:
             text = (raw_text or "").strip() or " "
             c_hash = compute_content_hash(text)
+            normalized_items.append((text, c_hash))
             cache_key = (c_hash, model, dim, ver, task_type)
+            if self._get_lru(cache_key) is None and c_hash not in hashes_to_check:
+                hashes_to_check.append(c_hash)
 
+        db_cached: dict[str, list[float]] = {}
+        if hashes_to_check:
+            db_cached = self.store.get_cached_embeddings_batch(
+                hashes_to_check,
+                model_name=model,
+                dimension=dim,
+                embedding_version=ver,
+                task_type=task_type,
+            )
+
+        for idx, (text, c_hash) in enumerate(normalized_items):
+            cache_key = (c_hash, model, dim, ver, task_type)
             cached = self._get_lru(cache_key)
             if cached is None:
-                cached = self.store.get_cached_embedding(c_hash, model, dim, ver, task_type)
+                cached = db_cached.get(c_hash)
                 if cached is not None:
                     if len(cached) != dim:
                         cached = None
@@ -192,6 +209,7 @@ class GeminiEmbeddingService:
                     missing_texts.append(text)
 
         tokens_used = 0
+        new_cache_rows: list[dict] = []
         batch_sz = max(1, self.config.batch_size)
         for b_start in range(0, len(missing_texts), batch_sz):
             b_texts = missing_texts[b_start : b_start + batch_sz]
@@ -204,9 +222,22 @@ class GeminiEmbeddingService:
                 tokens_used += tok_est
                 cache_key = (c_hash, model, dim, ver, task_type)
                 self._put_lru(cache_key, vec)
-                self.store.put_cached_embedding(c_hash, model, dim, ver, task_type, vec, tok_est)
+                new_cache_rows.append(
+                    {
+                        "content_hash": c_hash,
+                        "model_name": model,
+                        "dimension": dim,
+                        "embedding_version": ver,
+                        "task_type": task_type,
+                        "embedding": vec,
+                        "token_estimate": tok_est,
+                    }
+                )
                 for target_idx in seen_batch_hashes[c_hash]:
                     results[target_idx] = vec
+
+        if new_cache_rows:
+            self.store.put_cached_embeddings_batch(new_cache_rows)
 
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         self.store.log_usage(
