@@ -26,7 +26,8 @@ from retrieval import HybridRetriever
 from schemas import AdvisorEvidence, AdvisorLlmOutput, AdvisorRequest, AdvisorResponse, Report
 from verifier import normalize_text
 
-ADVISOR_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+_raw_adv_model = (os.getenv("GEMINI_MODEL") or "").strip()
+ADVISOR_MODEL = "gemini-3.1-flash-lite" if _raw_adv_model in ("", "gemini-3.8-flash") else _raw_adv_model
 
 ADVISOR_SYSTEM_PROMPT = """You are UnTangle's AI Relationship Advisor — a sharp, candid, emotionally fluent strategic friend grounded strictly in chat evidence.
 
@@ -297,18 +298,30 @@ Respond with:
     if llm_caller is not None:
         resp: AdvisorResponse = llm_caller(prompt, AdvisorResponse)
     else:
-        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-        r = client.models.generate_content(
-            model=ADVISOR_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=ADVISOR_SYSTEM_PROMPT,
-                response_mime_type="application/json",
-                response_schema=AdvisorLlmOutput,
-                temperature=0.3,
-            ),
+        client = genai.Client(
+            api_key=os.environ["GEMINI_API_KEY"],
+            http_options=types.HttpOptions(timeout=20000),
         )
-        llm_out = AdvisorLlmOutput.model_validate_json(r.text)
+        last_err: Exception | None = None
+        llm_out = None
+        for adv_model in list(dict.fromkeys([ADVISOR_MODEL, "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-4-hydrogen"])):
+            try:
+                r = client.models.generate_content(
+                    model=adv_model,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=ADVISOR_SYSTEM_PROMPT,
+                        response_mime_type="application/json",
+                        response_schema=AdvisorLlmOutput,
+                        temperature=0.3,
+                    ),
+                )
+                llm_out = AdvisorLlmOutput.model_validate_json(r.text)
+                break
+            except Exception as e:
+                last_err = e
+        if llm_out is None:
+            raise RuntimeError(f"Advisor generation failed: {last_err}")
         resp = AdvisorResponse(**llm_out.model_dump())
 
     # Strict anti-hallucination verification on every quoted message

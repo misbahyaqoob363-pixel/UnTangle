@@ -299,7 +299,7 @@ def _execute_one_job_step(job_id: str, user_id: str, store) -> dict:
                 store=store,
                 embedder=emb_service,
                 enable_embeddings=True,
-                max_batches_per_step=3,
+                max_batches_per_step=2,
             )
             done_b = int(updated_state.get("next_batch_idx", 0))
             tot_b = max(1, int(job.get("total_batches", 1)))

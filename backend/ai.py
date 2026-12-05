@@ -61,7 +61,8 @@ from verifier import verify_and_filter_events
 
 CHUNK_SIZE = 180
 OVERLAP = 12
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+_raw_env_model = (os.getenv("GEMINI_MODEL") or "").strip()
+MODEL = "gemini-3.1-flash-lite" if _raw_env_model in ("", "gemini-3.8-flash") else _raw_env_model
 
 SYSTEM_RULES = """You are UnTangle's Relationship Intelligence & Behavioral Communication Analyst. Be razor-sharp, fair, context-aware, and realistic.
 Your core rules:
@@ -107,9 +108,9 @@ def _client(timeout_sec: float = 42.0) -> genai.Client:
     )
 
 
-def _call_gemini(prompt: str, schema, *, timeout_sec: float = 42.0, telemetry: dict[str, Any] | None = None):
+def _call_gemini(prompt: str, schema, *, timeout_sec: float = 22.0, telemetry: dict[str, Any] | None = None):
     client = _client(timeout_sec=timeout_sec)
-    candidate_models = [MODEL, "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+    candidate_models = [MODEL, "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-4-hydrogen"]
     models_ordered = list(dict.fromkeys(candidate_models))
     last_err: Exception | None = None
     retries_total = 0
@@ -494,7 +495,7 @@ Analyze interactions in full before/after context for BOTH {person_a} and {perso
 """
         t_local: dict[str, Any] = {}
         try:
-            res: ChunkBehaviorEvents = _call_gemini(prompt, ChunkBehaviorEvents, timeout_sec=35.0, telemetry=t_local)
+            res: ChunkBehaviorEvents = _call_gemini(prompt, ChunkBehaviorEvents, timeout_sec=18.0, telemetry=t_local)
             return res.events, (f"Batch {n} (#{chunk_msgs[0]['index']}-#{chunk_msgs[-1]['index']}): {res.section_summary}" if res.section_summary else ""), t_local
         except Exception as e:
             t_local["exception_type"] = type(e).__name__
@@ -725,7 +726,7 @@ INSTRUCTIONS (Deep internally, concise externally):
 
     syn_telemetry: dict[str, Any] = {}
     try:
-        core: SynthesisCoreOutput = _call_gemini(synthesis_prompt, SynthesisCoreOutput, timeout_sec=45.0, telemetry=syn_telemetry)
+        core: SynthesisCoreOutput = _call_gemini(synthesis_prompt, SynthesisCoreOutput, timeout_sec=24.0, telemetry=syn_telemetry)
         diags.append(
             _log_diag(
                 {
