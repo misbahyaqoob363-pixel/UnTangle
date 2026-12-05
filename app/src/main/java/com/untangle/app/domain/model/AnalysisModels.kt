@@ -31,9 +31,17 @@ data class UploadResponse(
 
 @Serializable
 data class ProgressResponse(
+    @SerialName("job_id") val jobId: String = "",
     val status: String = "idle",
+    val stage: String = "",
     val message: String = "",
-    val percent: Int = 0
+    val percent: Int = 0,
+    @SerialName("total_messages") val totalMessages: Int = 0,
+    @SerialName("total_batches") val totalBatches: Int = 0,
+    @SerialName("completed_batches") val completedBatches: Int = 0,
+    @SerialName("report_id") val reportId: String? = null,
+    @SerialName("error_detail") val errorDetail: String? = null,
+    val reused: Boolean = false
 )
 
 @Serializable
@@ -44,7 +52,8 @@ data class AnalyzeRequest(
     @SerialName("name_a") val nameA: String? = null,
     @SerialName("name_b") val nameB: String? = null,
     @SerialName("relationship_type") val relationshipType: String = "situationship",
-    @SerialName("context_note") val contextNote: String? = null
+    @SerialName("context_note") val contextNote: String? = null,
+    @SerialName("force_new") val forceNew: Boolean = false
 )
 
 @Serializable

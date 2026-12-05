@@ -440,15 +440,6 @@ class MainViewModel @Inject constructor(
         analysisJob = viewModelScope.launch {
             _events.emit(UiEvent.Navigate("progress"))
 
-            // Gentle progress ticks while remote request runs
-            val ticker = launch {
-                while (_progressPercent.value < 88) {
-                    delay(900)
-                    val cur = _progressPercent.value
-                    if (cur < 88) _progressPercent.value = cur + 4
-                }
-            }
-
             try {
                 val result = repository.runFullAnalysis(
                     filename = _importedFileName.value,
@@ -464,7 +455,6 @@ class MainViewModel @Inject constructor(
                         if (pct > _progressPercent.value) _progressPercent.value = pct
                     }
                 )
-                ticker.cancel()
 
                 result.fold(
                     onSuccess = { saved ->
@@ -483,7 +473,7 @@ class MainViewModel @Inject constructor(
                     }
                 )
             } catch (_: kotlinx.coroutines.CancellationException) {
-                ticker.cancel()
+                // Job cancelled by user navigation or retry
             }
         }
     }

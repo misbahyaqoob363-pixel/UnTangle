@@ -201,12 +201,12 @@ class UnTangleRepository @Inject constructor(
         val remoteResult = safeCall {
             val fastApiHealth = runCatching { api.getHealth() }.getOrNull()
             if (fastApiHealth != null && fastApiHealth.ok) {
-                onProgress("Uploading transcript to UnTangle vector engine...", 30)
+                onProgress("Uploading transcript to UnTangle vector engine...", 10)
                 val body = rawText.toByteArray(Charsets.UTF_8).toRequestBody("text/plain".toMediaTypeOrNull())
                 val part = MultipartBody.Part.createFormData("file", filename.ifBlank { "whatsapp_chat.txt" }, body)
                 val uploadResp = api.uploadFile(part)
-                onProgress("Generating embeddings & running hybrid semantic analysis...", 58)
-                val detail = api.createAnalysis(
+                onProgress("Creating durable analysis job...", 18)
+                var job = api.startAnalysisJob(
                     com.untangle.app.domain.model.AnalyzeRequest(
                         uploadId = uploadResp.uploadId,
                         personA = personA,
@@ -217,6 +217,58 @@ class UnTangleRepository @Inject constructor(
                         contextNote = contextNote.takeIf { it.isNotBlank() }
                     )
                 )
+                onProgress(job.message.ifBlank { "Preparing conversation batches..." }, job.percent.coerceIn(18, 99))
+
+                var stepCount = 0
+                var consecutiveTransientErrors = 0
+                while (job.status != "done" && stepCount < 250) {
+                    if (job.status == "error" || job.status == "expired") {
+                        throw IllegalStateException(
+                            job.errorDetail?.takeIf { it.isNotBlank() }
+                                ?: job.message.ifBlank { "Analysis interrupted (${job.status})." }
+                        )
+                    }
+                    stepCount++
+                    try {
+                        job = api.stepAnalysisJob(job.jobId)
+                        consecutiveTransientErrors = 0
+                        onProgress(
+                            job.message.ifBlank { "Analyzing conversation batches..." },
+                            job.percent.coerceIn(18, 99)
+                        )
+                    } catch (stepEx: Exception) {
+                        if (stepEx is kotlinx.coroutines.CancellationException) throw stepEx
+                        val isTransientHttp = stepEx is retrofit2.HttpException && stepEx.code() in setOf(502, 503, 504)
+                        val isTransientIo = stepEx is java.io.IOException
+                        if ((isTransientHttp || isTransientIo) && consecutiveTransientErrors < 2) {
+                            consecutiveTransientErrors++
+                            kotlinx.coroutines.delay(1200)
+                            val polled = runCatching { api.getProgress(job.jobId) }.getOrNull()
+                            if (polled != null && polled.jobId.isNotBlank()) {
+                                job = polled
+                                onProgress(
+                                    job.message.ifBlank { "Resuming analysis step..." },
+                                    job.percent.coerceIn(18, 99)
+                                )
+                            }
+                        } else {
+                            throw stepEx
+                        }
+                    }
+                }
+
+                if (job.status == "error" || job.status == "expired") {
+                    throw IllegalStateException(
+                        job.errorDetail?.takeIf { it.isNotBlank() }
+                            ?: job.message.ifBlank { "Analysis interrupted (${job.status})." }
+                    )
+                }
+                if (job.status != "done" || job.reportId.isNullOrBlank()) {
+                    throw IllegalStateException("Analysis did not finish in expected steps. Tap 'Retry AI Server' to resume.")
+                }
+
+                onProgress("Finalizing verified report...", 98)
+                val detail = api.getAnalysisDetail(job.reportId!!)
                 val mergedStats = detail.report.stats.copy(
                     medianReplyDelayA = if (detail.report.stats.medianReplyDelayA > 0.0) detail.report.stats.medianReplyDelayA else localStats.medianReplyDelayA,
                     medianReplyDelayB = if (detail.report.stats.medianReplyDelayB > 0.0) detail.report.stats.medianReplyDelayB else localStats.medianReplyDelayB,
@@ -553,8 +605,10 @@ class UnTangleRepository @Inject constructor(
                 errBody.contains("Protected by Vercel Authentication", ignoreCase = true) ||
                     errBody.contains("vercel_auth_enabled", ignoreCase = true) ->
                     "Vercel Deployment Protection is blocking API access. Turn OFF 'Vercel Authentication' in Vercel Settings."
-                e.code() == 504 || e.code() == 502 ->
-                    "Server timed out processing this large chat (${e.code()}). Tap 'Run On-Device Preview Analysis' below for instant full analysis."
+                e.code() == 504 ->
+                    "Server timed out processing this large chat (504). Tap 'Retry AI Server' or use instant 'On-Device Preview Analysis' below."
+                e.code() == 502 ->
+                    extractDetail(errBody) ?: "Server gateway error (502). Tap 'Retry AI Server' or use instant 'On-Device Preview Analysis' below."
                 else -> extractDetail(errBody) ?: "Server returned HTTP ${e.code()}"
             }
             Result.failure(IllegalStateException(msg))

@@ -38,6 +38,15 @@ interface TangleApiService {
     @POST("api/analyses")
     suspend fun createAnalysis(@Body request: AnalyzeRequest): AnalysisDetail
 
+    @POST("api/analyses/jobs")
+    suspend fun startAnalysisJob(@Body request: AnalyzeRequest): ProgressResponse
+
+    @POST("api/analyses/jobs/{job_id}/step")
+    suspend fun stepAnalysisJob(@Path("job_id") jobId: String): ProgressResponse
+
+    @GET("api/analyses/{id}")
+    suspend fun getAnalysisDetail(@Path("id") id: String): AnalysisDetail
+
     @Streaming
     @POST("api/analyze?stream=true")
     suspend fun analyzeChatStream(@Body request: JsonObject): ResponseBody
